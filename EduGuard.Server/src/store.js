@@ -101,6 +101,7 @@ class DataStore {
     this.isGlobalEnforced = true;
     this.adminPassword = "admin";
     this.logs = [];
+    this.lastSaveError = null;
 
     this.loadData();
   }
@@ -110,10 +111,10 @@ class DataStore {
       if (fs.existsSync(this.dataPath)) {
         const raw = fs.readFileSync(this.dataPath, 'utf-8');
         const json = JSON.parse(raw);
-        if (Array.isArray(json.policies) && json.policies.length > 0) {
+        if (Array.isArray(json.policies)) {
           this.policies = json.policies;
         }
-        if (json.activePolicyId) {
+        if (json.activePolicyId !== undefined) {
           this.activePolicyId = json.activePolicyId;
         }
         if (typeof json.isGlobalEnforced === 'boolean') {
@@ -124,6 +125,15 @@ class DataStore {
         }
       }
     } catch (e) {
+      // 先抢救损坏文件的副本，避免下一次 saveData() 用默认值把它永久覆盖掉
+      try {
+        const corruptPath = `${this.dataPath}.corrupt-${Date.now()}`;
+        fs.copyFileSync(this.dataPath, corruptPath);
+        console.error(`\n[严重] 本地存储 ${this.dataPath} 解析失败，原始文件已备份至 ${corruptPath}`);
+        console.error('[严重] 本次将以默认配置启动；如需恢复自定义策略，请人工检查上述备份文件。\n');
+      } catch (backupErr) {
+        console.error('[严重] 本地存储解析失败，且备份原始文件失败:', backupErr.message);
+      }
       console.error('加载本地存储失败，使用默认配置:', e.message);
     }
   }
@@ -140,9 +150,25 @@ class DataStore {
         isGlobalEnforced: this.isGlobalEnforced,
         adminPassword: this.adminPassword
       };
-      fs.writeFileSync(this.dataPath, JSON.stringify(data, null, 2), 'utf-8');
+      const tmpPath = `${this.dataPath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
+
+      // 覆盖前保留上一代备份，便于落盘异常或误操作后人工恢复
+      if (fs.existsSync(this.dataPath)) {
+        try {
+          fs.copyFileSync(this.dataPath, `${this.dataPath}.bak`);
+        } catch (bakErr) {
+          console.error('[警告] 备份上一代数据失败（不阻断本次保存）:', bakErr.message);
+        }
+      }
+
+      fs.renameSync(tmpPath, this.dataPath);
+      this.lastSaveError = null;
+      return true;
     } catch (e) {
-      console.error('保存数据至本地存储失败:', e.message);
+      this.lastSaveError = e.message;
+      console.error('[错误] 保存数据至本地存储失败，本次修改未被持久化:', e.message);
+      return false;
     }
   }
 
@@ -185,7 +211,7 @@ class DataStore {
       result = this.policies[existingIndex];
     } else {
       if (!policy.id) {
-        policy.id = "pol_" + Date.now();
+        policy.id = "pol_" + Date.now() + "_" + Math.random().toString(36).substring(2, 10);
       }
       this.policies.push(policy);
       result = policy;
@@ -210,6 +236,33 @@ class DataStore {
       lastSeen: new Date().toISOString(),
       online: true
     };
+    
+    // 设备数量超限时淘汰最久远的离线设备
+    if (this.devices.size > 500 && !this.devices.has(machineId)) {
+      let oldestKey = null;
+      let oldestTime = Infinity;
+      for (const [k, v] of this.devices.entries()) {
+        if (!v.online) {
+          const t = new Date(v.lastSeen || 0).getTime();
+          if (t < oldestTime) {
+            oldestTime = t;
+            oldestKey = k;
+          }
+        }
+      }
+      // 全部在线时没有离线设备可淘汰，退化为淘汰最久未心跳者，避免 Map 无界增长
+      if (!oldestKey) {
+        for (const [k, v] of this.devices.entries()) {
+          const t = new Date(v.lastSeen || 0).getTime();
+          if (t < oldestTime) {
+            oldestTime = t;
+            oldestKey = k;
+          }
+        }
+      }
+      if (oldestKey) this.devices.delete(oldestKey);
+    }
+
     this.devices.set(machineId, updated);
     return updated;
   }
@@ -247,13 +300,13 @@ class DataStore {
 
   addLog(action, detail) {
     const logItem = {
-      id: Date.now().toString(),
+      id: Date.now().toString() + "_" + Math.random().toString(36).substring(2, 5),
       time: new Date().toLocaleTimeString(),
       action,
       detail
     };
     this.logs.unshift(logItem);
-    if (this.logs.length > 50) {
+    if (this.logs.length > 100) {
       this.logs.pop();
     }
     return logItem;

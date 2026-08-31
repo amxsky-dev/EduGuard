@@ -1,64 +1,97 @@
 @echo off
-chcp 65001 >nul
-title EduGuard - ä¸€é”®æ¢å¤ç½‘ç»œä¸Žè§£é™¤ç®¡æŽ§
+title EduGuard - Ò»¼ü»Ö¸´ÍøÂçÓë½â³ý¹Ü¿Ø
 color 0a
 cd /d "%~dp0"
 
-REM æ£€æŸ¥ç®¡ç†å‘˜æƒé™ï¼Œè‹¥æ— åˆ™è‡ªåŠ¨å¼¹å‡º UAC ææƒ
->nul 2>&1 "%SYSTEMROOT%\system32\cacls.exe" "%SYSTEMROOT%\system32\config\system"
-if '%errorlevel%' neq '0' (
-    echo [æç¤º] æ­£åœ¨è¯·æ±‚ç®¡ç†å‘˜æƒé™ï¼Œè¯·åœ¨å¼¹å‡ºçš„ UAC çª—å£ä¸­ç‚¹å‡»â€œæ˜¯â€...
-    echo Set UAC = CreateObject^("Shell.Application"^) > "%temp%\getadmin.vbs"
-    echo UAC.ShellExecute "cmd.exe", "/c ""%~f0""", "", "runas", 1 >> "%temp%\getadmin.vbs"
-    "%temp%\getadmin.vbs"
-    del "%temp%\getadmin.vbs"
+:: ¼ì²éÊÇ·ñ¾ß±¸¹ÜÀíÔ±È¨ÏÞ£¬ÈôÎÞÔò×Ô¶¯µ¯³ö UAC ÉêÇëÌáÈ¨
+net session >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [ÌáÊ¾] ÕýÔÚÇëÇó¹ÜÀíÔ±È¨ÏÞ£¬ÇëÔÚµ¯³öµÄ UAC ´°¿ÚÖÐµã»÷¡°ÊÇ¡±...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )
 
 cls
 echo ===================================================
-echo     EduGuard åº”æ€¥å·¥å…· - æ­£åœ¨å®Œå…¨è§£é™¤ä¸Šç½‘ç®¡æŽ§é™åˆ¶
+echo     EduGuard Ó¦¼±¹¤¾ß - ÕýÔÚÍêÈ«½â³ýÉÏÍø¹Ü¿ØÏÞÖÆ
 echo ===================================================
 echo.
 
-echo [1/7] æ­£åœ¨åœæ­¢ä¸Žç»ˆæ­¢åŽå°ç®¡æŽ§æœåŠ¡/è¿›ç¨‹...
+echo [1/6] ÕýÔÚÍ£Ö¹ÓëÖÕÖ¹ºóÌ¨¹Ü¿Ø·þÎñ/½ø³Ì...
 net stop EduGuardService >nul 2>&1
 sc stop EduGuardService >nul 2>&1
 taskkill /f /im EduGuard.Service.exe >nul 2>&1
 taskkill /f /im EduGuard.Tray.exe >nul 2>&1
 taskkill /f /im EduGuard.Tester.exe >nul 2>&1
-taskkill /f /im msedge.exe >nul 2>&1
 
-echo [2/7] æ­£åœ¨æ¸…ç†å¼€æœºè‡ªå¯ä»»åŠ¡...
+echo [2/6] ÕýÔÚÇåÀí¿ª»ú×ÔÆôÈÎÎñ...
 schtasks /delete /tn "EduGuard_AutoStart" /f >nul 2>&1
 
-echo [3/7] æ­£åœ¨é‡ç½®æœ¬åœ°ç­–ç•¥ç¼“å­˜...
-if exist "%ProgramData%\EduGuard" (
-    rd /s /q "%ProgramData%\EduGuard" >nul 2>&1
+echo [3/6] ÕýÔÚÖØÖÃ±¾µØ²ßÂÔ»º´æ...
+if exist "%ProgramData%\EduGuard\policy_cache.json" (
+    del /f /q "%ProgramData%\EduGuard\policy_cache.json" >nul 2>&1
 )
 
-echo [4/7] æ­£åœ¨å½»åº•æ¸…é™¤ Edge æµè§ˆå™¨ç®¡æŽ§ç­–ç•¥...
-reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /f >nul 2>&1
-reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /f >nul 2>&1
+echo [4/6] ÕýÔÚ¾«È·ÇåÀí Edge Ñ§Ï°×¨Ïß¹Ü¿Ø²ßÂÔ...
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\URLAllowlist" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallBlocklist" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "DeveloperToolsAvailability" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "InPrivateModeAvailability" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "BrowserAddProfileEnabled" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "DnsOverHttpsMode" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "DefaultSearchProviderEnabled" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "TaskManagerEnabled" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "RestoreOnStartup" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageLocation" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageIsNewTabPage" /f >nul 2>&1
+reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge" /v "NewTabPageLocation" /f >nul 2>&1
 
-echo [5/7] æ­£åœ¨æ¢å¤ä»»åŠ¡ç®¡ç†å™¨ä¸Žæ³¨å†Œè¡¨æƒé™...
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge\URLAllowlist" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallBlocklist" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "DeveloperToolsAvailability" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "InPrivateModeAvailability" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "BrowserAddProfileEnabled" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "DnsOverHttpsMode" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "DefaultSearchProviderEnabled" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "TaskManagerEnabled" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "RestoreOnStartup" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageLocation" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageIsNewTabPage" /f >nul 2>&1
+reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "NewTabPageLocation" /f >nul 2>&1
+
+echo [5/6] ÕýÔÚ¿çÕË»§ÇåÀíËùÓÐÒÑµÇÂ¼Ñ§ÉúÓÃ»§µÄ²ßÂÔÓëÏµÍ³ÏÞÖÆ (HKEY_USERS)...
+for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-[0-9\-]*$"') do (
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\URLAllowlist" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallBlocklist" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "DeveloperToolsAvailability" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "InPrivateModeAvailability" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "BrowserAddProfileEnabled" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "DnsOverHttpsMode" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "DefaultSearchProviderEnabled" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "TaskManagerEnabled" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "RestoreOnStartup" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageLocation" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageIsNewTabPage" /f >nul 2>&1
+    reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge" /v "NewTabPageLocation" /f >nul 2>&1
+    reg delete "%%u\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableTaskMgr" /f >nul 2>&1
+    reg delete "%%u\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableRegistryTools" /f >nul 2>&1
+)
+
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableTaskMgr" /f >nul 2>&1
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableRegistryTools" /f >nul 2>&1
 reg delete "HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableTaskMgr" /f >nul 2>&1
 reg delete "HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableRegistryTools" /f >nul 2>&1
 
-echo [6/7] æ­£åœ¨é‡ç½®ç½‘ç»œä»£ç†è®¾ç½®...
-reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v "ProxyEnable" /t REG_DWORD /d 0 /f >nul 2>&1
-reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v "ProxyServer" /f >nul 2>&1
-reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings" /v "AutoConfigURL" /f >nul 2>&1
-
-echo [7/7] æ­£åœ¨åˆ·æ–° DNS ç¼“å­˜...
+echo [6/6] ÕýÔÚË¢ÐÂ DNS »º´æ...
 ipconfig /flushdns >nul 2>&1
 
 echo.
 echo ===================================================
-echo   [OK] æœ¬æœºç½‘ç»œä¸Ž Edge æµè§ˆå™¨é™åˆ¶å·²å®Œå…¨è§£é™¤ï¼
-echo   [OK] æ‰€æœ‰ç­–ç•¥å·²æ¸…ç©ºï¼Œå¯æ­£å¸¸è‡ªç”±è®¿é—®äº’è”ç½‘ã€‚
+echo   [OK] ±¾»úÍøÂçÓë Edge ä¯ÀÀÆ÷ÏÞÖÆÒÑÍêÈ«½â³ý£¡
+echo   [OK] ËùÓÐÑ§ÉúÕË»§²ßÂÔÒÑ¾«È·Çå¿Õ£¬¿ÉÕý³£×ÔÓÉ·ÃÎÊ»¥ÁªÍø¡£
 echo ===================================================
 echo.
 pause

@@ -165,20 +165,43 @@ namespace EduGuard.Core.Network
             }
         }
 
+        private const int MaxMessageBytes = 5 * 1024 * 1024;   // 单条消息上限 5MB
+
         private async Task ReceiveLoop(CancellationToken ct)
         {
-            var buffer = new byte[1024 * 32];
+            var buffer = new byte[8192];
             while (!ct.IsCancellationRequested && IsConnected)
             {
-                var result = await _ws!.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
-                if (result.MessageType == WebSocketMessageType.Close)
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult result;
+                bool oversized = false;
+                do
                 {
-                    LogMessage?.Invoke("教师端主动关闭了连接。");
-                    break;
-                }
+                    result = await _ws!.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        LogMessage?.Invoke("教师端主动关闭了连接。");
+                        return;
+                    }
+                    if (!oversized)
+                    {
+                        ms.Write(buffer, 0, result.Count);
+                        if (ms.Length > MaxMessageBytes)
+                        {
+                            oversized = true;
+                            LogMessage?.Invoke($"接收到的消息超过 {MaxMessageBytes / 1024 / 1024}MB 上限，已丢弃以防内存溢出。");
+                        }
+                    }
+                    // 超限时仍需读到本条消息的 EndOfMessage，把剩余分片排空：
+                    // 否则残留分片会被当作下一条消息的开头，导致后续消息持续解析失败。
+                } while (!result.EndOfMessage);
 
-                var jsonStr = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                HandleIncomingMessage(jsonStr);
+                if (!oversized && ms.Length > 0)
+                {
+                    ms.Seek(0, SeekOrigin.Begin);
+                    var jsonStr = Encoding.UTF8.GetString(ms.ToArray());
+                    HandleIncomingMessage(jsonStr);
+                }
             }
         }
 

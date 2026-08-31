@@ -16,11 +16,17 @@ namespace EduGuard.Core.Security
         private readonly HashSet<string> _blacklist = new(StringComparer.OrdinalIgnoreCase);
         
         // 常见的非受信任浏览器与游戏进程签名
+        // 注意：签名以"包含匹配"方式比对，过短的签名会误伤大量正常软件
+        // （例如 "Tor" 会命中 Monitor/Editor/Creator/Vector/History，"Opera" 会命中 Operational/Cooperation）。
+        // 因此所有签名必须 >= MinSignatureLength，短于此值的条目在加载时会被忽略。
+        private const int MinSignatureLength = 6;
+
         private static readonly string[] BannedSignatures = new[]
         {
-            "Google Chrome", "Mozilla Firefox", "Opera Internet Browser", "Opera Software", "Brave Browser",
-            "360极速浏览器", "360安全浏览器", "搜狗高速浏览器", "QQ浏览器", "2345加速浏览器", "2345浏览器",
-            "Tor Browser", "Steam Client", "WeGame", "Epic Games"
+            "Google Chrome", "Chrome", "Chromium", "Mozilla Firefox", "Firefox", "Opera Browser",
+            "Opera Internet Browser", "Opera Software", "Brave Browser",
+            "360极速浏览器", "360安全浏览器", "360chrome", "搜狗高速浏览器", "QQ浏览器",
+            "2345加速浏览器", "2345浏览器", "Tor Browser", "Steam Client", "WeGame", "Epic Games"
         };
 
         // 系统核心进程与显卡驱动白名单（绝对不可触碰或杀灭）
@@ -40,7 +46,7 @@ namespace EduGuard.Core.Security
         private readonly int _intervalMs;
 
         public event Action<string, int>? ProcessBlocked;
-        public bool IsRunning => _cts != null && !_cts.IsCancellationRequested;
+        public bool IsRunning => _cts != null && !_cts.IsCancellationRequested && _watchTask != null && !_watchTask.IsCompleted;
 
         public ProcessWatchdog(int intervalMs = 1000)
         {
@@ -105,15 +111,29 @@ namespace EduGuard.Core.Security
 
         public void Stop()
         {
-            if (_cts != null)
+            var cts = _cts;
+            var task = _watchTask;
+            _cts = null;
+            _watchTask = null;
+            if (cts == null) return;
+
+            try { cts.Cancel(); } catch { }
+
+            // 两点约束：
+            // 1) 不阻塞调用线程 —— Stop() 会在 UI 线程被调用；
+            // 2) 不立即释放 CTS —— 否则 WatchLoop 中仍在使用的 token 会抛
+            //    ObjectDisposedException（不会被 catch(OperationCanceledException) 捕获），
+            //    导致监控任务静默故障且此后永不自启。
+            if (task != null)
             {
-                try
+                _ = task.ContinueWith(_ =>
                 {
-                    _cts.Cancel();
-                    _cts.Dispose();
-                }
-                catch { }
-                _cts = null;
+                    try { cts.Dispose(); } catch { }
+                }, TaskScheduler.Default);
+            }
+            else
+            {
+                try { cts.Dispose(); } catch { }
             }
         }
 
@@ -156,6 +176,9 @@ namespace EduGuard.Core.Security
             }
             catch { }
 
+            // 无法确定自身会话时中止本轮扫描：否则会话过滤失效，会跨会话查杀其他已登录用户的进程
+            if (currentSessionId < 0) return;
+
             var processes = Process.GetProcesses();
 
             foreach (var proc in processes)
@@ -197,6 +220,9 @@ namespace EduGuard.Core.Security
 
                                 foreach (var sig in BannedSignatures)
                                 {
+                                    // 过短的签名一律跳过，避免 Monitor/Editor/History 之类误杀
+                                    if (string.IsNullOrEmpty(sig) || sig.Length < MinSignatureLength) continue;
+
                                     if (fileDesc.Contains(sig, StringComparison.OrdinalIgnoreCase) ||
                                         prodName.Contains(sig, StringComparison.OrdinalIgnoreCase) ||
                                         origName.Contains(sig, StringComparison.OrdinalIgnoreCase))

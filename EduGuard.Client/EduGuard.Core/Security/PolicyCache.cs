@@ -29,7 +29,9 @@ namespace EduGuard.Core.Security
                 }
 
                 var json = JsonSerializer.Serialize(policy, JsonOptions);
-                File.WriteAllText(CacheFilePath, json);
+                var tempFile = Path.Combine(CacheDirectory, $"policy_cache_{Guid.NewGuid():N}.tmp");
+                File.WriteAllText(tempFile, json);
+                File.Move(tempFile, CacheFilePath, overwrite: true);
             }
             catch { }
         }
@@ -46,6 +48,37 @@ namespace EduGuard.Core.Security
             }
             catch { }
             return null;
+        }
+
+        private static readonly string SecurityFilePath = Path.Combine(CacheDirectory, "security.dat");
+
+        public static void SaveAdminPassword(string pwd)
+        {
+            try
+            {
+                if (!Directory.Exists(CacheDirectory))
+                {
+                    Directory.CreateDirectory(CacheDirectory);
+                }
+                var tempFile = Path.Combine(CacheDirectory, $"sec_{Guid.NewGuid():N}.tmp");
+                File.WriteAllText(tempFile, pwd?.Trim() ?? "admin");
+                File.Move(tempFile, SecurityFilePath, overwrite: true);
+            }
+            catch { }
+        }
+
+        public static string LoadAdminPassword()
+        {
+            try
+            {
+                if (File.Exists(SecurityFilePath))
+                {
+                    var p = File.ReadAllText(SecurityFilePath)?.Trim();
+                    if (!string.IsNullOrEmpty(p)) return p;
+                }
+            }
+            catch { }
+            return "admin";
         }
 
         public static PolicyRule GetDefaultFallbackPolicy()

@@ -111,6 +111,49 @@ namespace EduGuard.Service
                     _watchdog?.Stop();
                 };
 
+                _cloudClient.RemoteCommandReceived += cmd =>
+                {
+                    _logger.LogInformation("收到远程维护指令: {Command}", cmd);
+                    try
+                    {
+                        if (cmd.Equals("shutdown", StringComparison.OrdinalIgnoreCase))
+                        {
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                            {
+                                FileName = "shutdown.exe",
+                                Arguments = "/s /t 10 /c \"【机房统一管理】教师端已发送全机房关机指令，电脑将在10秒后关闭。\"",
+                                CreateNoWindow = true,
+                                UseShellExecute = false
+                            });
+                        }
+                        else if (cmd.Equals("reboot", StringComparison.OrdinalIgnoreCase))
+                        {
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                            {
+                                FileName = "shutdown.exe",
+                                Arguments = "/r /t 10 /c \"【机房统一管理】教师端已发送全机房重启指令，电脑将在10秒后重启。\"",
+                                CreateNoWindow = true,
+                                UseShellExecute = false
+                            });
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "执行远程指令失败");
+                    }
+                };
+
+                _cloudClient.BroadcastNoticeReceived += msg =>
+                {
+                    _logger.LogInformation("收到广播通知: {Message}", msg);
+                };
+
+                _cloudClient.AdminPasswordUpdated += newPwd =>
+                {
+                    _logger.LogInformation("收到管理员密码同步指令");
+                    PolicyCache.SaveAdminPassword(newPwd);
+                };
+
                 _cloudClient.Start();
             }
             catch (Exception ex)

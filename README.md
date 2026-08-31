@@ -25,22 +25,20 @@ EduGuard/
 │   │   └── public/                  # 现代教师端 Web 控制面板
 │   └── package.json
 ├── EduGuard.Client/                  # 学生端 .NET 8 完整源码工程
-│   ├── EduGuard.Core/               # 核心库：代理设置 / Edge 策略 / 白名单逻辑
+│   ├── EduGuard.Core/               # 核心库：Edge 策略写入 / 进程看门狗 / 学习白名单规范化
 │   ├── EduGuard.Service/            # 后台守护服务 (Windows Service, 可选部署)
 │   ├── EduGuard.Tray/               # 学生端托盘主程序 (WinForms, 分发包主体)
 │   └── EduGuard.Tester/             # 命令行调试测试工具
 ├── publish/                          # 🚫 构建输出 (已加入 .gitignore)
 │   └── standalone/                  # 各项目自包含发布产物
 ├── 学生端分发包_云管托盘版/          # 📦 需分发到学生电脑的免安装绿色包
-│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (独立免安装，内含完整运行库)
+│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (独立免安装，内含完整运行库；双击即启动)
 │   ├── config.json                  # 配置文件 (指定教师机 WebSocket 地址)
-│   ├── 启动学生端.bat               # 手动启动脚本
 │   ├── 添加开机自启.bat             # 一键加入 Windows 开机启动
 │   ├── 取消开机自启.bat             # 一键取消开机启动
 │   └── 一键恢复当前电脑上网.bat     # 本地应急一键解控脚本
 ├── start_server.bat                 # 教师端一键启动服务脚本 (端口 3000)
 ├── stop_server.bat                  # 教师端一键停止服务脚本 (结束 3000 端口进程)
-├── build_client.bat                 # 客户端一键编译并更新学生端分发包
 ├── 一键恢复当前电脑上网.bat         # 教师机本地应急解控脚本
 ├── EduGuard.sln                     # .NET 8 客户端完整源码工程
 └── README.md
@@ -84,7 +82,8 @@ EduGuard/
    *(或在学生机启动托盘后，右键小盾牌 -> 点击【⚙️ 配置教师端服务器 IP】直接输入)*。
 
 2. **启动与开机自启**：
-   - 双击 **`启动学生端.bat`** 立即运行；
+   - 双击 **`EduGuard.Tray.exe`** 即可启动（弹出 UAC 时点击“是”），启动后查看右下角系统托盘小盾牌图标；
+   - 程序自带单实例保护：重复双击不会出现多个托盘图标；
    - 双击 **`添加开机自启.bat`** 即可让学生机开机自动后台连接教师端。
 
 ---
@@ -100,18 +99,27 @@ dotnet build EduGuard.sln -c Debug
 dotnet run --project EduGuard.Client\EduGuard.Tray   # 调试运行托盘程序
 ```
 
-### 2. 一键发布并更新分发包
+### 2. 发布并更新学生端分发包
 
-双击根目录的 **`build_client.bat`**，或手动执行：
+在 **仓库根目录** 下依次执行以下两条命令：
+
+**第 1 步：发布自包含单文件 exe（原生库已内嵌，仅需分发这一个 exe）**
 
 ```powershell
-dotnet publish EduGuard.Client/EduGuard.Tray/EduGuard.Tray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish\standalone\EduGuardTray; Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发包_云管托盘版\" -Force
+dotnet publish EduGuard.Client/EduGuard.Tray/EduGuard.Tray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish\standalone\EduGuardTray
+```
+
+**第 2 步：将 exe 拷贝到学生端分发包（覆盖旧文件）**
+
+```powershell
+Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发包_云管托盘版\" -Force
 ```
 
 说明：
-- 发布为**自包含单文件 exe**（约 150MB，免安装、内联完整运行库），学生机**无需安装 .NET 运行时**；
+- 发布为**自包含单文件 exe**（约 154MB，免安装、内联完整 .NET 运行库），学生机**无需安装 .NET 运行时**；
+- `IncludeNativeLibrariesForSelfExtract=true` 会把 WPF/WinForms 的原生依赖 dll（`wpfgfx_cor3.dll`、`D3DCompiler_47_cor3.dll` 等）一并嵌入 exe，运行时自动解包加载——**分发包中无需再保留这些 dll**；缺了该参数时这些 dll 会单独输出，必须与 exe 同目录一并分发；
+- `.pdb` 为调试符号，不会发布进单文件，无需分发；
 - 管理员密码由教师端统一管理并实时同步至学生端运行内存，学生端本地 `config.json` 仅保留 `serverWsUrl`，防学生窥探密码；
-- 拷贝只会覆盖更新 `EduGuard.Tray.exe`，分发包中的 `config.json` 和 `.bat` 脚本不受影响；
 - 如需发布后台服务/测试工具（可选）：`dotnet publish EduGuard.Client\EduGuard.Service -c Release -r win-x64 --self-contained true -o publish\standalone\EduGuardService`。
 
 ### 3. 编译常见问题

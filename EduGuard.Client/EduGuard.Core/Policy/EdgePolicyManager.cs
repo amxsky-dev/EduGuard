@@ -163,9 +163,10 @@ namespace EduGuard.Core.Policy
             try
             {
                 using var cuBaseKey = Registry.CurrentUser.OpenSubKey(EdgePolicyBasePath, writable: true);
-                if (cuBaseKey != null)
+                if (cuBaseKey != null && !ClearKeyPolicies(cuBaseKey, out var cuErr))
                 {
-                    ClearKeyPolicies(cuBaseKey);
+                    success = false;
+                    errorMessage += $"HKCU清理不完整: {cuErr}; ";
                 }
             }
             catch (Exception ex)
@@ -180,12 +181,24 @@ namespace EduGuard.Core.Policy
                 using var lmBaseKey = Registry.LocalMachine.OpenSubKey(EdgePolicyBasePath, writable: true);
                 if (lmBaseKey != null)
                 {
-                    ClearKeyPolicies(lmBaseKey);
+                    bool lmComplete = ClearKeyPolicies(lmBaseKey, out var lmErr);
+                    // HKLM 清理不完整，或清理后 HKLM 仍处于阻断态，都必须判定为失败
+                    if (!lmComplete || CheckEnforcedInHive(Registry.LocalMachine))
+                    {
+                        success = false;
+                    }
+                    if (!lmComplete)
+                    {
+                        errorMessage += $"HKLM清理不完整: {lmErr}; ";
+                    }
                 }
             }
             catch (Exception ex)
             {
-                // HKLM 需要管理员权限，若无权限且 HKCU 已清，不视为致命失败
+                if (CheckEnforcedInHive(Registry.LocalMachine))
+                {
+                    success = false;
+                }
                 errorMessage += $"HKLM清理受限: {ex.Message}; ";
             }
 
@@ -204,23 +217,53 @@ namespace EduGuard.Core.Policy
             return success;
         }
 
-        private static void ClearKeyPolicies(RegistryKey baseKey)
+        /// <summary>
+        /// 清理指定配置单元下的 Edge 策略项。
+        /// 逐项独立捕获异常，但会把失败项汇总后通过返回值与 errorMessage 暴露，
+        /// 避免"个别项删除失败却整体报告成功"。
+        /// </summary>
+        /// <returns>全部清理成功返回 true；存在失败项返回 false</returns>
+        private static bool ClearKeyPolicies(RegistryKey baseKey, out string errorMessage)
         {
-            baseKey.DeleteSubKeyTree(UrlBlocklistSubKey, throwOnMissingSubKey: false);
-            baseKey.DeleteSubKeyTree(UrlAllowlistSubKey, throwOnMissingSubKey: false);
-            baseKey.DeleteSubKeyTree(ExtensionBlocklistSubKey, throwOnMissingSubKey: false);
-            baseKey.DeleteSubKeyTree("RestoreOnStartupURLs", throwOnMissingSubKey: false);
+            var failed = new List<string>();
 
-            baseKey.DeleteValue("DeveloperToolsAvailability", throwOnMissingValue: false);
-            baseKey.DeleteValue("InPrivateModeAvailability", throwOnMissingValue: false);
-            baseKey.DeleteValue("BrowserAddProfileEnabled", throwOnMissingValue: false);
-            baseKey.DeleteValue("DnsOverHttpsMode", throwOnMissingValue: false);
-            baseKey.DeleteValue("DefaultSearchProviderEnabled", throwOnMissingValue: false);
-            baseKey.DeleteValue("TaskManagerEnabled", throwOnMissingValue: false);
-            baseKey.DeleteValue("RestoreOnStartup", throwOnMissingValue: false);
-            baseKey.DeleteValue("HomepageLocation", throwOnMissingValue: false);
-            baseKey.DeleteValue("HomepageIsNewTabPage", throwOnMissingValue: false);
-            baseKey.DeleteValue("NewTabPageLocation", throwOnMissingValue: false);
+            void TryDeleteSubKey(string name)
+            {
+                try { baseKey.DeleteSubKeyTree(name, throwOnMissingSubKey: false); }
+                catch (Exception ex) { failed.Add($"{name}({ex.Message})"); }
+            }
+
+            void TryDeleteValue(string name)
+            {
+                try { baseKey.DeleteValue(name, throwOnMissingValue: false); }
+                catch (Exception ex) { failed.Add($"{name}({ex.Message})"); }
+            }
+
+            TryDeleteSubKey(UrlBlocklistSubKey);
+            TryDeleteSubKey(UrlAllowlistSubKey);
+            TryDeleteSubKey(ExtensionBlocklistSubKey);
+            TryDeleteSubKey("RestoreOnStartupURLs");
+
+            string[] valueNames = new[]
+            {
+                "DeveloperToolsAvailability",
+                "InPrivateModeAvailability",
+                "BrowserAddProfileEnabled",
+                "DnsOverHttpsMode",
+                "DefaultSearchProviderEnabled",
+                "TaskManagerEnabled",
+                "RestoreOnStartup",
+                "HomepageLocation",
+                "HomepageIsNewTabPage",
+                "NewTabPageLocation"
+            };
+            foreach (var v in valueNames)
+            {
+                TryDeleteValue(v);
+            }
+
+            errorMessage = failed.Count > 0 ? string.Join(", ", failed) : string.Empty;
+            return failed.Count == 0;
         }
 
         /// <summary>
@@ -276,11 +319,16 @@ namespace EduGuard.Core.Policy
             try
             {
                 using var blockKey = rootKey.OpenSubKey($@"{EdgePolicyBasePath}\{UrlBlocklistSubKey}", writable: false);
-                if (blockKey != null)
-                {
-                    var val = blockKey.GetValue("1")?.ToString();
-                    return val == "*";
-                }
+                if (blockKey == null) return false;
+
+                var val = blockKey.GetValue("1")?.ToString();
+                if (val != "*") return false;
+
+                // 存在全网阻断但放行列表为空时，不视为"管控已生效"：
+                // 该状态会让学生机彻底断网，必须交由上层按异常处理，而不是被自愈循环持续维持。
+                var allowlist = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ReadAllowlistFromHive(rootKey, allowlist);
+                return allowlist.Count > 0;
             }
             catch { }
             return false;

@@ -33,19 +33,56 @@ const chkTaskMgr = document.getElementById('chk-taskmgr');
 const chkRegedit = document.getElementById('chk-regedit');
 
 // Toast 提示
+let toastTimer = null;
 function showToast(message, isError = false) {
   const toast = document.getElementById('toast');
+  if (!toast) return;
   toast.textContent = message;
   toast.style.background = isError ? '#ef4444' : '#1e293b';
   toast.classList.add('show');
-  setTimeout(() => toast.classList.remove('show'), 3000);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// 写操作超时：服务端"进程存活但已卡死"时 fetch 既不会 resolve 也不会 reject，
+// 没有超时会导致按钮点击后永久无响应、既不成功也不报错。
+const WRITE_TIMEOUT_MS = 5000;
+
+function makeTimeoutSignal(ms) {
+  // 老版本浏览器没有 AbortSignal.timeout，降级为不设超时，
+  // 避免抛 TypeError 被 catch 吞掉后被误判成"服务离线"
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms);
+  }
+  return undefined;
+}
+
+async function requestJson(url, method, body) {
+  const options = { method };
+  const signal = makeTimeoutSignal(WRITE_TIMEOUT_MS);
+  if (signal) options.signal = signal;
+  if (body !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(body);
+  }
+  return fetch(url, options);
 }
 
 // 1. 获取全局状态
 async function fetchStatus() {
   try {
-    const res = await fetch('/api/status');
+    const res = await fetch('/api/status', { signal: makeTimeoutSignal(2500) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
+
+    const statusText = document.getElementById('status-text');
+    const pulseDot = document.querySelector('.pulse-dot');
+    if (statusText) statusText.textContent = '服务正常运行中';
+    if (pulseDot) pulseDot.style.display = 'inline-block';
+    if (serverStatusElem) {
+      serverStatusElem.style.background = '#dcfce7';
+      serverStatusElem.style.color = '#15803d';
+    }
 
     onlineCountElem.textContent = data.onlineDevices;
     totalCountElem.textContent = data.totalDevices;
@@ -78,13 +115,27 @@ async function fetchStatus() {
     renderLogs(data.logs || []);
   } catch (err) {
     console.error('获取系统状态失败:', err);
+    const statusText = document.getElementById('status-text');
+    const pulseDot = document.querySelector('.pulse-dot');
+    if (statusText) statusText.textContent = '服务连接中断';
+    if (pulseDot) pulseDot.style.display = 'none';
+    if (serverStatusElem) {
+      serverStatusElem.style.background = '#fee2e2';
+      serverStatusElem.style.color = '#b91c1c';
+    }
+    // 必须清空计数：否则断线后仍显示最后一次的在线台数，教师会据此误判机房状态
+    if (onlineCountElem) onlineCountElem.textContent = '--';
+    if (totalCountElem) totalCountElem.textContent = '--';
+    if (devicesOnlineNum) devicesOnlineNum.textContent = '--';
+    if (deviceListElem) deviceListElem.innerHTML =
+      '<div style="grid-column: 1 / -1; padding: 24px; text-align: center; color: #b91c1c; background: #fef2f2; border-radius: 8px; border: 1px dashed #fca5a5;">无法连接到教师端服务，请检查服务是否已启动</div>';
   }
 }
 
 // 2. 获取并渲染策略列表
 async function fetchPolicies() {
   try {
-    const res = await fetch('/api/policies');
+    const res = await fetch('/api/policies', { signal: makeTimeoutSignal(3000) });
     currentPolicies = await res.json();
     renderPolicies(currentPolicies);
   } catch (err) {
@@ -142,7 +193,7 @@ function renderPolicies(policies) {
 // 3. 获取并渲染设备列表
 async function fetchDevices() {
   try {
-    const res = await fetch('/api/devices');
+    const res = await fetch('/api/devices', { signal: makeTimeoutSignal(3000) });
     const devices = await res.json();
     renderDevices(devices);
   } catch (err) {
@@ -155,7 +206,7 @@ function renderDevices(devices) {
   if (devices.length === 0) {
     deviceListElem.innerHTML = `
       <div style="grid-column: 1 / -1; padding: 24px; text-align: center; color: #94a3b8; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1;">
-        <p>暂无连接的学生机。请在学生电脑启动 <strong>启动学生端.bat</strong></p>
+        <p>暂无连接的学生机。请在学生电脑运行 <strong>EduGuard.Tray.exe</strong></p>
       </div>
     `;
     return;
@@ -202,7 +253,7 @@ function renderLogs(logs) {
 // 4. 操作函数：下发与解除
 window.pushPolicy = async function(id) {
   try {
-    const res = await fetch(`/api/push/${id}`, { method: 'POST' });
+    const res = await requestJson(`/api/push/${id}`, 'POST');
     const data = await res.json();
     if (res.ok && data.success) {
       showToast(`已成功将策略【${data.policy.name}】推送至 ${data.deliveredCount} 台学生机！`);
@@ -219,13 +270,14 @@ window.pushPolicy = async function(id) {
 window.deletePolicy = async function(id) {
   if (!confirm('确定要删除该策略模板吗？')) return;
   try {
-    const res = await fetch(`/api/policies/${id}`, { method: 'DELETE' });
+    const res = await requestJson(`/api/policies/${id}`, 'DELETE');
     if (res.ok) {
       showToast('策略已删除');
       await fetchPolicies();
       await fetchStatus();
     } else {
-      showToast('删除失败', true);
+      const errData = await res.json().catch(() => ({}));
+      showToast(errData.error || '删除失败', true);
     }
   } catch (err) {
     showToast('删除失败: ' + err.message, true);
@@ -235,7 +287,7 @@ window.deletePolicy = async function(id) {
 document.getElementById('btn-global-clear').addEventListener('click', async () => {
   if (!confirm('确定要一键解除全机房所有电脑的上网限制吗？学生将恢复全网自由访问。')) return;
   try {
-    const res = await fetch('/api/clear', { method: 'POST' });
+    const res = await requestJson('/api/clear', 'POST');
     const data = await res.json();
     if (res.ok && data.success) {
       showToast(`已向 ${data.deliveredCount} 台学生机下发解除限制指令！`);
@@ -333,11 +385,7 @@ policyForm.addEventListener('submit', async (e) => {
   };
 
   try {
-    const res = await fetch('/api/policies', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+    const res = await requestJson('/api/policies', 'POST', payload);
     if (res.ok) {
       showToast('策略已成功保存！');
       modalOverlay.style.display = 'none';
@@ -366,11 +414,7 @@ document.getElementById('btn-send-broadcast').addEventListener('click', async ()
   }
 
   try {
-    const res = await fetch('/api/remote/notify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: msg })
-    });
+    const res = await requestJson('/api/remote/notify', 'POST', { message: msg });
     const data = await res.json();
     if (res.ok) {
       showToast(`已向 ${data.deliveredCount} 台在线电脑发送广播！`);
@@ -387,7 +431,7 @@ document.getElementById('btn-remote-reboot').addEventListener('click', async () 
   if (!confirm('⚠️ 确定要向全机房所有在线电脑发送【统一重启】指令吗？\n学生机将在 10 秒后自动重启。')) return;
 
   try {
-    const res = await fetch('/api/remote/reboot', { method: 'POST' });
+    const res = await requestJson('/api/remote/reboot', 'POST');
     const data = await res.json();
     if (res.ok) {
       showToast(`已向 ${data.deliveredCount} 台电脑下发重启指令！`);
@@ -403,7 +447,7 @@ document.getElementById('btn-remote-shutdown').addEventListener('click', async (
   if (!confirm('⚠️ 确定要向全机房所有在线电脑发送【统一关机】指令吗？\n学生机将在 10 秒后自动关机。')) return;
 
   try {
-    const res = await fetch('/api/remote/shutdown', { method: 'POST' });
+    const res = await requestJson('/api/remote/shutdown', 'POST');
     const data = await res.json();
     if (res.ok) {
       showToast(`已向 ${data.deliveredCount} 台电脑下发关机指令！`);
@@ -448,11 +492,7 @@ passwordForm.addEventListener('submit', async (e) => {
   }
 
   try {
-    const res = await fetch('/api/settings/password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ adminPassword: pwd })
-    });
+    const res = await requestJson('/api/settings/password', 'POST', { adminPassword: pwd });
     const data = await res.json();
     if (res.ok) {
       showToast(`管理员密码已更新，并已同步至 ${data.deliveredCount} 台在线学生机！`);
@@ -466,15 +506,23 @@ passwordForm.addEventListener('submit', async (e) => {
 });
 
 // 初始化加载与定时刷新
+let isPolling = false;
 async function init() {
   await fetchStatus();
   await fetchPolicies();
   await fetchDevices();
 
-  // 每 3 秒刷新一次状态与在线设备列表
+  // 每 3 秒刷新一次状态与在线设备列表（带并发保护）
   setInterval(async () => {
-    await fetchStatus();
-    await fetchDevices();
+    if (isPolling) return;
+    isPolling = true;
+    try {
+      await fetchStatus();
+      await fetchDevices();
+    } catch (e) {
+    } finally {
+      isPolling = false;
+    }
   }, 3000);
 }
 

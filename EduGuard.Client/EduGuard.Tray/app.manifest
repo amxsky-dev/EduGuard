@@ -4,7 +4,9 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <!-- highestAvailable：管理员账户自动提权（可写 HKLM），标准账户直接以普通权限启动（仅写 HKCU），
+             避免学生因无管理员凭据而完全无法启动客户端。HKLM 写入失败已被 EdgePolicyManager 容错处理。 -->
+        <requestedExecutionLevel level="highestAvailable" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

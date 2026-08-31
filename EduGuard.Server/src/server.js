@@ -10,7 +10,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws/client' });
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // 广播消息给所有在线学生端
@@ -30,10 +30,37 @@ function broadcast(message) {
   return count;
 }
 
+// 心跳探活检测 (30秒间隔，防止半开连接堆积)
+const heartbeatInterval = setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (ws.isAlive === false) {
+      store.markDeviceOffline(ws);
+      return ws.terminate();
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch (e) {}
+  });
+}, 30000);
+
+wss.on('close', () => {
+  clearInterval(heartbeatInterval);
+});
+
+wss.on('error', (err) => {
+  console.error('[WebSocket Server 错误]:', err.message);
+});
+
 // WebSocket 连接处理
 wss.on('connection', (ws, req) => {
   const clientIp = req.socket.remoteAddress;
+  ws.isAlive = true;
   console.log(`[WebSocket] 新客户端建立连接: ${clientIp}`);
+
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
 
   ws.on('message', (data) => {
     try {
@@ -44,22 +71,29 @@ wss.on('connection', (ws, req) => {
         store.addLog('学生机上线', `${payload.hostname || '设备'} (${payload.ipAddress || clientIp}) 已上线`);
         console.log(`[WebSocket] 设备注册: ${payload.hostname}`);
 
-        // 自动下发当前全局策略
+        // 逐条发送并各自校验连接状态：任一发送失败不影响后续，避免学生端拿不到管理员密码
+        const send = (payload) => {
+          try {
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify(payload));
+            }
+          } catch (e) {
+            console.error('向学生端下发数据失败:', e.message);
+          }
+        };
+
+        // 自动下发当前全局策略或解控指令
         if (store.isGlobalEnforced && store.activePolicyId) {
           const currentPolicy = store.getPolicyById(store.activePolicyId);
           if (currentPolicy) {
-            ws.send(JSON.stringify({
-              type: 'policy_push',
-              payload: currentPolicy
-            }));
+            send({ type: 'policy_push', payload: currentPolicy });
           }
+        } else {
+          send({ type: 'policy_clear' });
         }
 
         // 自动同步当前管理员密码
-        ws.send(JSON.stringify({
-          type: 'update_admin_password',
-          adminPassword: store.getAdminPassword()
-        }));
+        send({ type: 'update_admin_password', adminPassword: store.getAdminPassword() });
       } else if (msg.type === 'heartbeat') {
         const payload = msg.payload || {};
         store.upsertDevice(payload, ws);
@@ -118,19 +152,32 @@ app.post('/api/policies', (req, res) => {
   if (!policy.name || !Array.isArray(policy.urlAllowlist)) {
     return res.status(400).json({ error: '策略格式不正确，需提供名称和白名单列表' });
   }
+  if (policy.urlAllowlist.length === 0) {
+    return res.status(400).json({ error: '白名单不能为空：空白名单会导致学生机无法访问任何网址' });
+  }
   const saved = store.savePolicy(policy);
+  if (store.lastSaveError) {
+    return res.status(500).json({ error: '策略已生效但写入磁盘失败，教师端重启后会丢失：' + store.lastSaveError });
+  }
   store.addLog('保存策略', `修改/创建了策略: ${saved.name}`);
   res.json(saved);
 });
 
 app.delete('/api/policies/:id', (req, res) => {
+  const target = store.getPolicyById(req.params.id);
+  if (!target) {
+    return res.status(404).json({ error: '找不到指定策略，未执行删除' });
+  }
   if (store.activePolicyId === req.params.id) {
     store.activePolicyId = null;
     store.isGlobalEnforced = false;
     broadcast({ type: 'policy_clear' });
   }
   store.deletePolicy(req.params.id);
-  store.addLog('删除策略', `删除了策略 ID: ${req.params.id}`);
+  if (store.lastSaveError) {
+    return res.status(500).json({ error: '策略已删除但写入磁盘失败，教师端重启后会恢复：' + store.lastSaveError });
+  }
+  store.addLog('删除策略', `删除了策略: ${target.name} (ID: ${req.params.id})`);
   res.json({ success: true });
 });
 
@@ -148,7 +195,9 @@ app.post('/api/push/:id', (req, res) => {
   policy.isActive = true;
   store.activePolicyId = policy.id;
   store.isGlobalEnforced = true;
-  store.saveData();
+  if (!store.saveData()) {
+    return res.status(500).json({ error: '已下发策略，但管控状态写入磁盘失败，教师端重启后会回滚：' + store.lastSaveError });
+  }
 
   const count = broadcast({
     type: 'policy_push',
@@ -163,7 +212,9 @@ app.post('/api/push/:id', (req, res) => {
 app.post('/api/clear', (req, res) => {
   store.isGlobalEnforced = false;
   store.activePolicyId = null;
-  store.saveData();
+  if (!store.saveData()) {
+    return res.status(500).json({ error: '已下发解控指令，但管控状态写入磁盘失败，教师端重启后会重新管控：' + store.lastSaveError });
+  }
 
   const count = broadcast({
     type: 'policy_clear'
@@ -219,6 +270,9 @@ app.post('/api/settings/password', (req, res) => {
   }
 
   const newPwd = store.setAdminPassword(adminPassword.trim());
+  if (store.lastSaveError) {
+    return res.status(500).json({ error: '密码已同步至在线学生机，但教师端写入磁盘失败，重启后会回退为旧密码：' + store.lastSaveError });
+  }
   const count = broadcast({
     type: 'update_admin_password',
     adminPassword: newPwd

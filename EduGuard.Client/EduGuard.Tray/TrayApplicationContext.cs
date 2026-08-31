@@ -42,6 +42,7 @@ namespace EduGuard.Tray
         public TrayApplicationContext()
         {
             _mainThreadId = Environment.CurrentManagedThreadId;
+            _adminPassword = PolicyCache.LoadAdminPassword();
             LoadConfig();
             EnsureLogDirectory();
             Log("================ EduGuard 学生端启动 ================");
@@ -88,7 +89,8 @@ namespace EduGuard.Tray
             _notifyIcon.DoubleClick += (s, e) => OnViewUrlsClicked(s, e);
 
             // 1. 初始化看门狗 (严格不区分大小写 + PE签名检测)
-            _watchdog = new ProcessWatchdog(800);
+            // 扫描间隔 2 秒：原 800ms 会持续对全部进程枚举并读取模块版本信息，低配学生机开销明显
+            _watchdog = new ProcessWatchdog(2000);
             _watchdog.ProcessBlocked += (procName, pid) =>
             {
                 Log($"[看门狗拦截] 查杀非受信任进程: {procName} (PID: {pid})");
@@ -100,13 +102,13 @@ namespace EduGuard.Tray
 
             // 2. 加载本地初始策略并自动应用
             _activePolicy = PolicyCache.Load() ?? PolicyCache.GetDefaultFallbackPolicy();
-            if (_activePolicy != null && _activePolicy.IsActive)
+            if (_activePolicy != null && _activePolicy.IsActive && _activePolicy.UrlAllowlist != null && _activePolicy.UrlAllowlist.Count > 0)
             {
                 ApplyPolicyDirectly(_activePolicy, "本地初始化");
             }
             else
             {
-                RefreshUI();
+                ClearPolicyDirectly("本地初始化(自由上网模式)");
             }
 
             // 3. 启动云端实时同步长连接
@@ -136,6 +138,8 @@ namespace EduGuard.Tray
         {
             _cloudClient?.Dispose();
             _cloudClient = new CloudSyncClient(_serverWsUrl);
+
+            _cloudClient.LogMessage += msg => Log("[CloudSync] " + msg);
 
             _cloudClient.Connected += () =>
             {
@@ -214,10 +218,11 @@ namespace EduGuard.Tray
 
             _cloudClient.AdminPasswordUpdated += newPwd =>
             {
-                Log($"[云端同步] 管理员密码已自动同步更新至运行内存");
+                Log($"[云端同步] 管理员密码已自动同步更新");
                 SafeInvoke(() =>
                 {
                     _adminPassword = newPwd;
+                    PolicyCache.SaveAdminPassword(newPwd);
                 });
             };
 
@@ -250,7 +255,14 @@ namespace EduGuard.Tray
 
                     UpdateQuickLaunchMenu(policy.UrlAllowlist);
                     RefreshUI();
-                    _notifyIcon.ShowBalloonTip(3000, "教师下发了新策略", $"当前已自动切换为：【{policy.Name}】\n已放行 {policy.UrlAllowlist?.Count ?? 0} 个学习网址", ToolTipIcon.Info);
+                    if (ok)
+                    {
+                        _notifyIcon.ShowBalloonTip(3000, "教师下发了新策略", $"当前已自动切换为：【{policy.Name}】\n已放行 {policy.UrlAllowlist?.Count ?? 0} 个学习网址", ToolTipIcon.Info);
+                    }
+                    else
+                    {
+                        _notifyIcon.ShowBalloonTip(3000, "策略应用提示", $"当前已切换为：【{policy.Name}】\n(部分系统级策略写入受限: {err})", ToolTipIcon.Warning);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -278,7 +290,14 @@ namespace EduGuard.Tray
                     _watchdog?.Stop();
                     UpdateQuickLaunchMenu(null);
                     RefreshUI();
-                    _notifyIcon.ShowBalloonTip(3000, "上网限制已解除", "教师已开放全网访问权限，Edge 浏览器恢复正常上网。", ToolTipIcon.Info);
+                    if (ok)
+                    {
+                        _notifyIcon.ShowBalloonTip(3000, "上网限制已解除", "教师已开放全网访问权限，Edge 浏览器恢复正常上网。", ToolTipIcon.Info);
+                    }
+                    else
+                    {
+                        _notifyIcon.ShowBalloonTip(3000, "策略清理提示", "当前用户策略已解除" + (string.IsNullOrWhiteSpace(err) ? "" : $" (提示: {err})"), ToolTipIcon.Warning);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -289,8 +308,10 @@ namespace EduGuard.Tray
 
         private void OnTimerTick()
         {
-            // 自愈保护：如果当前策略应生效但注册表被清除，则自动恢复
-            if (_activePolicy != null && _activePolicy.IsActive)
+            // 自愈保护：当前策略应生效、白名单有效、但注册表被清除时自动恢复。
+            // 白名单为空时不参与自愈，否则会把"全网断网"状态每 3 秒重复写入一次。
+            if (_activePolicy != null && _activePolicy.IsActive &&
+                _activePolicy.UrlAllowlist != null && _activePolicy.UrlAllowlist.Count > 0)
             {
                 if (!EdgePolicyManager.IsPolicyEnforced())
                 {
@@ -553,12 +574,36 @@ namespace EduGuard.Tray
             try { if (!Directory.Exists(LogDir)) Directory.CreateDirectory(LogDir); } catch { }
         }
 
+        private const long MaxLogFileBytes = 2L * 1024 * 1024;   // 单文件上限 2MB
+        private static readonly object LogLock = new object();
+
         private static void Log(string message)
         {
             try
             {
                 var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {message}{Environment.NewLine}";
-                File.AppendAllText(LogFile, line);
+                // 云线程、看门狗线程与 SystemEvents 线程都会写日志，需串行化避免写冲突被静默吞掉
+                lock (LogLock)
+                {
+                    File.AppendAllText(LogFile, line);
+                    TryRotateLog();
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>日志超过上限时保留最近一代，避免长期运行后无上限增长</summary>
+        private static void TryRotateLog()
+        {
+            try
+            {
+                var info = new FileInfo(LogFile);
+                if (!info.Exists || info.Length < MaxLogFileBytes) return;
+
+                var backup = Path.Combine(LogDir, "agent.1.log");
+                File.Copy(LogFile, backup, overwrite: true);
+                File.WriteAllText(LogFile,
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 日志已轮转，旧内容保存为 agent.1.log{Environment.NewLine}");
             }
             catch { }
         }
