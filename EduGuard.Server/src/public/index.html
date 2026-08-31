@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EduGuard 智慧机房上网管控与学习专线管理系统</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- 顶部导航栏 -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon">🛡️</div>
+        <div>
+          <h1>EduGuard 控制台</h1>
+          <p class="subtitle">学生上网防娱乐与学习专线管控系统</p>
+        </div>
+      </div>
+      <div class="header-status">
+        <div class="status-badge" style="background: #e0e7ff; color: #3730a3;" id="teacher-ip-badge">
+          <span>教师端IP: <strong id="teacher-ip-text">获取中...</strong></span>
+        </div>
+        <div class="status-badge" id="server-status">
+          <span class="pulse-dot"></span>
+          <span id="status-text">服务正常运行中</span>
+        </div>
+        <div class="device-counter">
+          在线学生机: <strong id="online-count">0</strong> / <span id="total-count">0</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 全局状态与快捷控制大条幅 -->
+    <section class="hero-control-card" id="hero-banner">
+      <div class="hero-info">
+        <div class="badge-capsule" id="hero-badge">管控已生效</div>
+        <h2 id="hero-title">当前执行策略：加载中...</h2>
+        <p id="hero-desc">Edge 浏览器仅允许访问教学白名单网址，其余外网与娱乐应用已全量阻断。</p>
+      </div>
+      <div class="hero-actions">
+        <button class="btn btn-danger" id="btn-global-clear">
+          <span class="btn-icon">🔓</span> 一键解除全机房限制
+        </button>
+        <button class="btn btn-primary" id="btn-create-policy">
+          <span class="btn-icon">➕</span> 新建白名单策略
+        </button>
+        <button class="btn btn-outline" id="btn-open-password-modal" style="background: white; border-color: #cbd5e1; color: #334155;">
+          <span class="btn-icon">🔑</span> 设置管理员密码
+        </button>
+      </div>
+    </section>
+
+    <!-- 主体两栏布局 -->
+    <main class="main-content">
+      <!-- 左侧：策略模板与在线设备 -->
+      <div class="content-left">
+        <!-- 策略模板库 -->
+        <section class="section-card">
+          <div class="section-header">
+            <h3>📚 课程白名单策略库</h3>
+            <span class="section-hint">点击【立即推送到全机房】即可 1 秒内同步至所有学生机</span>
+          </div>
+          <div class="policy-grid" id="policy-list">
+            <!-- 动态渲染策略卡片 -->
+          </div>
+        </section>
+
+        <!-- 在线学生电脑监控 -->
+        <section class="section-card">
+          <div class="section-header">
+            <h3>💻 机房学生电脑实时监控 (<span id="devices-online-num">0</span> 台在线)</h3>
+            <button class="btn btn-outline-sm" id="btn-refresh-devices">刷新设备状态</button>
+          </div>
+          <div class="device-grid" id="device-list">
+            <!-- 动态渲染设备卡片 -->
+          </div>
+        </section>
+
+        <!-- 课堂广播与全机房远程控制 -->
+        <section class="section-card">
+          <div class="section-header">
+            <h3>📢 课堂广播与远程机房控制</h3>
+            <span class="section-hint">向全机房学生电脑推送通知或批量执行电源操作</span>
+          </div>
+          <div style="display: flex; gap: 10px; margin-bottom: 14px;">
+            <input type="text" id="input-broadcast-msg" placeholder="输入要在全机房电脑弹出的通知内容（例如：离下课还有10分钟，请大家保存作业）" style="flex: 1; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;">
+            <button class="btn btn-primary" id="btn-send-broadcast">发送广播通知</button>
+          </div>
+          <div style="display: flex; gap: 12px;">
+            <button class="btn btn-outline" id="btn-remote-reboot" style="color: #ea580c; border-color: #fdba74;">全机房统一重启</button>
+            <button class="btn btn-outline" id="btn-remote-shutdown" style="color: #dc2626; border-color: #fca5a5;">全机房统一关机</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右侧：系统审计日志与安全防御清单 -->
+      <div class="content-right">
+        <!-- 安全防御状态 -->
+        <section class="section-card">
+          <div class="section-header">
+            <h3>🔒 Edge 安全加固矩阵</h3>
+          </div>
+          <ul class="security-checklist">
+            <li class="check-item active">
+              <span class="check-icon">✓</span>
+              <div>
+                <strong>全网默认阻断 (URLBlocklist)</strong>
+                <p>拦截所有未在白名单的网址与搜索引擎外链</p>
+              </div>
+            </li>
+            <li class="check-item active">
+              <span class="check-icon">✓</span>
+              <div>
+                <strong>禁用开发者工具</strong>
+                <p>防止调试修改网页或注入跳转脚本</p>
+              </div>
+            </li>
+            <li class="check-item active">
+              <span class="check-icon">✓</span>
+              <div>
+                <strong>禁用 InPrivate 无痕模式</strong>
+                <p>强制受管模式，防止逃逸管控策略</p>
+              </div>
+            </li>
+            <li class="check-item active">
+              <span class="check-icon">✓</span>
+              <div>
+                <strong>禁用扩展插件安装</strong>
+                <p>阻止安装网络代理或游戏插件</p>
+              </div>
+            </li>
+            <li class="check-item active">
+              <span class="check-icon">✓</span>
+              <div>
+                <strong>进程看门狗扫描</strong>
+                <p>后台查杀多余应用</p>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <!-- 实时操作审计日志 -->
+        <section class="section-card">
+          <div class="section-header">
+            <h3>实时广播与管控日志</h3>
+          </div>
+          <div class="log-container" id="log-list">
+            <!-- 动态渲染日志 -->
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 策略创建/编辑弹窗 -->
+  <div class="modal-overlay" id="policy-modal" style="display: none;">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">新建课程白名单策略</h3>
+        <button class="btn-close" id="btn-close-modal">✕</button>
+      </div>
+      <form id="policy-form">
+        <input type="hidden" id="form-policy-id">
+        <div class="form-group">
+          <label for="form-policy-name">策略名称 <span class="required">*</span></label>
+          <input type="text" id="form-policy-name" placeholder="例如：初三物理在线实验专线" required>
+        </div>
+
+        <div class="form-group">
+          <label for="form-policy-desc">策略描述说明</label>
+          <input type="text" id="form-policy-desc" placeholder="简要说明本策略适用的班级或教学场景">
+        </div>
+
+        <div class="form-group">
+          <label for="form-policy-urls">
+            🌐 放行网址白名单 (URLAllowlist) <span class="required">*</span>
+            <small class="tip">每行一个域名或网址（例如写 <code>smartedu.cn</code> 会自动放行该域名及全部子域名）</small>
+          </label>
+          <textarea id="form-policy-urls" rows="5" placeholder="smartedu.cn&#10;icourse163.org&#10;alicdn.com&#10;bdstatic.com" required></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="form-policy-processes">
+            🛡️ 看门狗拦截进程黑名单 (ProcessBlacklist)
+            <small class="tip">每行一个需查杀的应用程序名称（无需写 .exe），看门狗将在学生机毫秒级秒杀这些应用及改名伪装版</small>
+          </label>
+          <textarea id="form-policy-processes" rows="4" placeholder="chrome&#10;firefox&#10;opera&#10;brave&#10;360chrome&#10;360se&#10;sogouexplorer&#10;qqbrowser&#10;2345explorer&#10;steam&#10;epicgameslauncher&#10;wegame"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>浏览器安全加固项</label>
+          <div class="checkbox-grid">
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-devtools" checked> 禁用 F12 开发者工具
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-inprivate" checked> 禁用 InPrivate 无痕模式
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-extensions" checked> 禁用任何扩展插件安装
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-profile" checked> 禁止新建 Edge 配置文件
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-doh" checked> 禁用 DoH 加密 DNS 绕过
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-taskmgr"> 锁定/禁用 Windows 任务管理器
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chk-regedit"> 锁定/禁用 Windows 注册表编辑器
+            </label>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-modal">取消</button>
+          <button type="submit" class="btn btn-primary">保存策略</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 管理员密码设置弹窗 -->
+  <div class="modal-overlay" id="password-modal" style="display: none;">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3>🔑 设置学生端管理员密码</h3>
+        <button class="btn-close" id="btn-close-password-modal">✕</button>
+      </div>
+      <form id="password-form">
+        <div class="form-group">
+          <label for="input-admin-password">
+            学生端解锁与退出密码 <span class="required">*</span>
+            <small class="tip">用于教师在学生端托盘进行密码临时解控或安全退出程序，修改后自动推送全机房</small>
+          </label>
+          <input type="text" id="input-admin-password" placeholder="例如：admin" required style="font-family: monospace; font-size: 16px; letter-spacing: 1px;">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-password-modal">取消</button>
+          <button type="submit" class="btn btn-primary">保存并同步全机房</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 提示弹窗 (Toast) -->
+  <div id="toast" class="toast"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

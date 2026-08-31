@@ -1,0 +1,14 @@
+{
+  "name": "eduguard-server",
+  "version": "1.0.0",
+  "description": "EduGuard Cloud Management Server and Web Dashboard for Classroom Browsing Control",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "ws": "^8.18.0",
+    "cors": "^2.8.5"
+  }
+}

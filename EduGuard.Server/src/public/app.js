@@ -1,0 +1,481 @@
+let currentPolicies = [];
+let activePolicyId = null;
+let isGlobalEnforced = false;
+
+// DOM 元素引用
+const serverStatusElem = document.getElementById('server-status');
+const onlineCountElem = document.getElementById('online-count');
+const totalCountElem = document.getElementById('total-count');
+const devicesOnlineNum = document.getElementById('devices-online-num');
+const heroBanner = document.getElementById('hero-banner');
+const heroTitle = document.getElementById('hero-title');
+const heroDesc = document.getElementById('hero-desc');
+const heroBadge = document.getElementById('hero-badge');
+const policyListElem = document.getElementById('policy-list');
+const deviceListElem = document.getElementById('device-list');
+const logListElem = document.getElementById('log-list');
+
+// 弹窗元素
+const modalOverlay = document.getElementById('policy-modal');
+const modalTitle = document.getElementById('modal-title');
+const policyForm = document.getElementById('policy-form');
+const formPolicyId = document.getElementById('form-policy-id');
+const formPolicyName = document.getElementById('form-policy-name');
+const formPolicyDesc = document.getElementById('form-policy-desc');
+const formPolicyUrls = document.getElementById('form-policy-urls');
+const formPolicyProcesses = document.getElementById('form-policy-processes');
+const chkDevTools = document.getElementById('chk-devtools');
+const chkInPrivate = document.getElementById('chk-inprivate');
+const chkExtensions = document.getElementById('chk-extensions');
+const chkProfile = document.getElementById('chk-profile');
+const chkDoh = document.getElementById('chk-doh');
+const chkTaskMgr = document.getElementById('chk-taskmgr');
+const chkRegedit = document.getElementById('chk-regedit');
+
+// Toast 提示
+function showToast(message, isError = false) {
+  const toast = document.getElementById('toast');
+  toast.textContent = message;
+  toast.style.background = isError ? '#ef4444' : '#1e293b';
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 3000);
+}
+
+// 1. 获取全局状态
+async function fetchStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+
+    onlineCountElem.textContent = data.onlineDevices;
+    totalCountElem.textContent = data.totalDevices;
+    devicesOnlineNum.textContent = data.onlineDevices;
+
+    const teacherIpText = document.getElementById('teacher-ip-text');
+    if (teacherIpText && Array.isArray(data.serverIps) && data.serverIps.length > 0) {
+      // 优先显示 Wi-Fi 或以太网 IP
+      const mainIp = data.serverIps.find(i => i.ip.startsWith('192.168.') || i.ip.startsWith('10.')) || data.serverIps[0];
+      teacherIpText.textContent = `${mainIp.ip}:3000`;
+    }
+
+    isGlobalEnforced = data.isGlobalEnforced;
+    activePolicyId = data.activePolicy?.id || null;
+
+    if (isGlobalEnforced && data.activePolicy) {
+      heroBanner.classList.remove('unlocked');
+      heroBadge.textContent = '🛡️ 管控已生效';
+      heroBadge.style.background = 'rgba(16, 185, 129, 0.25)';
+      heroTitle.textContent = `当前执行策略：${data.activePolicy.name}`;
+      heroDesc.textContent = `Edge 浏览器仅放行 ${data.activePolicy.urlAllowlist?.length || 0} 个教学网址，其余外网与娱乐应用已全量阻断。`;
+    } else {
+      heroBanner.classList.add('unlocked');
+      heroBadge.textContent = '🌐 自由上网模式';
+      heroBadge.style.background = 'rgba(245, 158, 11, 0.3)';
+      heroTitle.textContent = '当前处于自由上网模式';
+      heroDesc.textContent = '所有学生机已解除 Edge 拦截限制，允许全网访问。';
+    }
+
+    renderLogs(data.logs || []);
+  } catch (err) {
+    console.error('获取系统状态失败:', err);
+  }
+}
+
+// 2. 获取并渲染策略列表
+async function fetchPolicies() {
+  try {
+    const res = await fetch('/api/policies');
+    currentPolicies = await res.json();
+    renderPolicies(currentPolicies);
+  } catch (err) {
+    console.error('获取策略列表失败:', err);
+  }
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function renderPolicies(policies) {
+  policyListElem.innerHTML = '';
+
+  policies.forEach(p => {
+    const isRunning = isGlobalEnforced && activePolicyId === p.id;
+    const card = document.createElement('div');
+    card.className = `policy-item-card ${isRunning ? 'active-running' : ''}`;
+
+    const urls = p.urlAllowlist || [];
+    const urlTagsHtml = urls.slice(0, 5).map(u => `<span class="url-tag" title="${escapeHtml(u)}">${escapeHtml(u)}</span>`).join('') +
+      (urls.length > 5 ? `<span class="url-tag">+${urls.length - 5} 个...</span>` : '');
+
+    card.innerHTML = `
+      <div class="policy-top">
+        <div class="policy-title-wrap">
+          <span class="policy-name">${escapeHtml(p.name)}</span>
+          ${isRunning ? '<span class="policy-badge badge-active">正在全机房运行</span>' : ''}
+        </div>
+      </div>
+      <p class="policy-desc">${escapeHtml(p.description || '无详细说明')}</p>
+      <div class="url-tags">${urlTagsHtml}</div>
+      <div class="policy-actions">
+        <div>
+          <button class="btn btn-primary" onclick="pushPolicy('${escapeHtml(p.id)}')">
+            立即推送到全机房
+          </button>
+        </div>
+        <div class="policy-action-btns">
+          <button class="btn btn-outline-sm" onclick="openEditModal('${escapeHtml(p.id)}')">编辑</button>
+          <button class="btn btn-outline-sm" onclick="deletePolicy('${escapeHtml(p.id)}')" style="color: #ef4444;">🗑️</button>
+        </div>
+      </div>
+    `;
+    policyListElem.appendChild(card);
+  });
+}
+
+// 3. 获取并渲染设备列表
+async function fetchDevices() {
+  try {
+    const res = await fetch('/api/devices');
+    const devices = await res.json();
+    renderDevices(devices);
+  } catch (err) {
+    console.error('获取设备列表失败:', err);
+  }
+}
+
+function renderDevices(devices) {
+  deviceListElem.innerHTML = '';
+  if (devices.length === 0) {
+    deviceListElem.innerHTML = `
+      <div style="grid-column: 1 / -1; padding: 24px; text-align: center; color: #94a3b8; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1;">
+        <p>暂无连接的学生机。请在学生电脑启动 <strong>启动学生端.bat</strong></p>
+      </div>
+    `;
+    return;
+  }
+
+  devices.forEach(dev => {
+    const card = document.createElement('div');
+    card.className = `device-card ${dev.online ? 'online' : 'offline'}`;
+    const safeHost = escapeHtml(dev.hostname || dev.machineId || '设备');
+    const safeIp = escapeHtml(dev.ipAddress || '127.0.0.1');
+    card.innerHTML = `
+      <div class="device-header">
+        <span class="device-name">🖥️ ${safeHost}</span>
+        <span class="device-status-dot ${dev.online ? 'dot-online' : 'dot-offline'}" title="${dev.online ? '在线' : '离线'}"></span>
+      </div>
+      <div class="device-meta">
+        <div>IP: <code>${safeIp}</code></div>
+        <div>状态: ${dev.online ? (dev.isPolicyEnforced ? 'Edge 策略锁定中' : '正常') : '已离线'}</div>
+        <div style="font-size: 11px; color: #94a3b8;">最近心跳: ${dev.lastSeen ? new Date(dev.lastSeen).toLocaleTimeString() : '刚刚'}</div>
+      </div>
+    `;
+    deviceListElem.appendChild(card);
+  });
+}
+
+function renderLogs(logs) {
+  logListElem.innerHTML = '';
+  if (logs.length === 0) {
+    logListElem.innerHTML = '<div style="color: #94a3b8; font-size: 12px;">暂无管控广播记录</div>';
+    return;
+  }
+  logs.forEach(log => {
+    const item = document.createElement('div');
+    item.className = 'log-entry';
+    item.innerHTML = `
+      <span class="log-time">${escapeHtml(log.time)}</span>
+      <span class="log-action">[${escapeHtml(log.action)}]</span>
+      <span class="log-detail">${escapeHtml(log.detail)}</span>
+    `;
+    logListElem.appendChild(item);
+  });
+}
+
+// 4. 操作函数：下发与解除
+window.pushPolicy = async function(id) {
+  try {
+    const res = await fetch(`/api/push/${id}`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(`已成功将策略【${data.policy.name}】推送至 ${data.deliveredCount} 台学生机！`);
+      await fetchStatus();
+      await fetchPolicies();
+    } else {
+      showToast(data.error || '下发策略失败', true);
+    }
+  } catch (err) {
+    showToast('下发策略失败: ' + err.message, true);
+  }
+};
+
+window.deletePolicy = async function(id) {
+  if (!confirm('确定要删除该策略模板吗？')) return;
+  try {
+    const res = await fetch(`/api/policies/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast('策略已删除');
+      await fetchPolicies();
+      await fetchStatus();
+    } else {
+      showToast('删除失败', true);
+    }
+  } catch (err) {
+    showToast('删除失败: ' + err.message, true);
+  }
+};
+
+document.getElementById('btn-global-clear').addEventListener('click', async () => {
+  if (!confirm('确定要一键解除全机房所有电脑的上网限制吗？学生将恢复全网自由访问。')) return;
+  try {
+    const res = await fetch('/api/clear', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      showToast(`已向 ${data.deliveredCount} 台学生机下发解除限制指令！`);
+      await fetchStatus();
+      await fetchPolicies();
+    } else {
+      showToast(data.error || '解除限制失败', true);
+    }
+  } catch (err) {
+    showToast('解除限制失败: ' + err.message, true);
+  }
+});
+
+// 5. 模态弹窗逻辑
+document.getElementById('btn-create-policy').addEventListener('click', () => {
+  modalTitle.textContent = '新建课程白名单策略';
+  formPolicyId.value = '';
+  formPolicyName.value = '';
+  formPolicyDesc.value = '';
+  formPolicyUrls.value = "smartedu.cn\nicourse163.org\nalicdn.com\nbdstatic.com";
+  formPolicyProcesses.value = "chrome\nfirefox\nopera\nbrave\n360chrome\n360se\nsogouexplorer\nqqbrowser\n2345explorer\nsteam\nepicgameslauncher\nwegame";
+  chkDevTools.checked = true;
+  chkInPrivate.checked = true;
+  chkExtensions.checked = true;
+  chkProfile.checked = true;
+  chkDoh.checked = true;
+  chkTaskMgr.checked = false;
+  chkRegedit.checked = false;
+  modalOverlay.style.display = 'flex';
+});
+
+window.openEditModal = function(id) {
+  const policy = currentPolicies.find(p => p.id === id);
+  if (!policy) return;
+
+  modalTitle.textContent = '编辑课程白名单策略';
+  formPolicyId.value = policy.id;
+  formPolicyName.value = policy.name;
+  formPolicyDesc.value = policy.description || '';
+  formPolicyUrls.value = (policy.urlAllowlist || []).join('\n');
+  formPolicyProcesses.value = (policy.processBlacklist || [
+    "chrome", "firefox", "opera", "brave", "360chrome", "360se",
+    "sogouexplorer", "qqbrowser", "2345explorer", "steam", "epicgameslauncher", "wegame"
+  ]).join('\n');
+  chkDevTools.checked = policy.disableDevTools !== false;
+  chkInPrivate.checked = policy.disableInPrivate !== false;
+  chkExtensions.checked = policy.disableExtensions !== false;
+  chkProfile.checked = policy.disableNewProfile !== false;
+  chkDoh.checked = policy.disableDnsOverHttps !== false;
+  chkTaskMgr.checked = policy.disableTaskManager === true;
+  chkRegedit.checked = policy.disableRegedit === true;
+
+  modalOverlay.style.display = 'flex';
+};
+
+document.getElementById('btn-close-modal').addEventListener('click', () => {
+  modalOverlay.style.display = 'none';
+});
+document.getElementById('btn-cancel-modal').addEventListener('click', () => {
+  modalOverlay.style.display = 'none';
+});
+
+policyForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+
+  const urls = formPolicyUrls.value
+    .split('\n')
+    .map(u => u.trim())
+    .filter(u => u.length > 0);
+
+  const processes = formPolicyProcesses.value
+    .split('\n')
+    .map(p => p.trim())
+    .filter(p => p.length > 0);
+
+  if (urls.length === 0) {
+    showToast('请至少输入一个放行网址', true);
+    return;
+  }
+
+  const payload = {
+    id: formPolicyId.value || undefined,
+    name: formPolicyName.value.trim(),
+    description: formPolicyDesc.value.trim(),
+    urlAllowlist: urls,
+    processBlacklist: processes,
+    disableDevTools: chkDevTools.checked,
+    disableInPrivate: chkInPrivate.checked,
+    disableExtensions: chkExtensions.checked,
+    disableNewProfile: chkProfile.checked,
+    disableDnsOverHttps: chkDoh.checked,
+    disableTaskManager: chkTaskMgr.checked,
+    disableRegedit: chkRegedit.checked,
+    isActive: true
+  };
+
+  try {
+    const res = await fetch('/api/policies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      showToast('策略已成功保存！');
+      modalOverlay.style.display = 'none';
+      await fetchPolicies();
+    } else {
+      const errData = await res.json().catch(() => ({}));
+      showToast(errData.error || '保存策略失败', true);
+    }
+  } catch (err) {
+    showToast('保存策略失败: ' + err.message, true);
+  }
+});
+
+document.getElementById('btn-refresh-devices').addEventListener('click', () => {
+  fetchDevices();
+  showToast('已刷新设备列表');
+});
+
+// 课堂广播与全机房控制
+document.getElementById('btn-send-broadcast').addEventListener('click', async () => {
+  const input = document.getElementById('input-broadcast-msg');
+  const msg = input.value.trim();
+  if (!msg) {
+    showToast('请输入广播通知内容', true);
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/remote/notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`已向 ${data.deliveredCount} 台在线电脑发送广播！`);
+      input.value = '';
+    } else {
+      showToast(data.error || '发送失败', true);
+    }
+  } catch (err) {
+    showToast('发送广播失败: ' + err.message, true);
+  }
+});
+
+document.getElementById('btn-remote-reboot').addEventListener('click', async () => {
+  if (!confirm('⚠️ 确定要向全机房所有在线电脑发送【统一重启】指令吗？\n学生机将在 10 秒后自动重启。')) return;
+
+  try {
+    const res = await fetch('/api/remote/reboot', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`已向 ${data.deliveredCount} 台电脑下发重启指令！`);
+    } else {
+      showToast(data.error || '下发重启指令失败', true);
+    }
+  } catch (err) {
+    showToast('下发重启指令失败: ' + err.message, true);
+  }
+});
+
+document.getElementById('btn-remote-shutdown').addEventListener('click', async () => {
+  if (!confirm('⚠️ 确定要向全机房所有在线电脑发送【统一关机】指令吗？\n学生机将在 10 秒后自动关机。')) return;
+
+  try {
+    const res = await fetch('/api/remote/shutdown', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`已向 ${data.deliveredCount} 台电脑下发关机指令！`);
+    } else {
+      showToast(data.error || '下发关机指令失败', true);
+    }
+  } catch (err) {
+    showToast('下发关机指令失败: ' + err.message, true);
+  }
+});
+
+// 6. 管理员密码设置弹窗逻辑
+const passwordModal = document.getElementById('password-modal');
+const passwordForm = document.getElementById('password-form');
+const inputAdminPassword = document.getElementById('input-admin-password');
+
+document.getElementById('btn-open-password-modal').addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/settings/password');
+    const data = await res.json();
+    inputAdminPassword.value = data.adminPassword || 'admin';
+  } catch {
+    inputAdminPassword.value = 'admin';
+  }
+  passwordModal.style.display = 'flex';
+});
+
+document.getElementById('btn-close-password-modal').addEventListener('click', () => {
+  passwordModal.style.display = 'none';
+});
+
+document.getElementById('btn-cancel-password-modal').addEventListener('click', () => {
+  passwordModal.style.display = 'none';
+});
+
+passwordForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pwd = inputAdminPassword.value.trim();
+  if (!pwd) {
+    showToast('请输入管理员密码', true);
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/settings/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminPassword: pwd })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`管理员密码已更新，并已同步至 ${data.deliveredCount} 台在线学生机！`);
+      passwordModal.style.display = 'none';
+    } else {
+      showToast(data.error || '保存密码失败', true);
+    }
+  } catch (err) {
+    showToast('保存密码失败: ' + err.message, true);
+  }
+});
+
+// 初始化加载与定时刷新
+async function init() {
+  await fetchStatus();
+  await fetchPolicies();
+  await fetchDevices();
+
+  // 每 3 秒刷新一次状态与在线设备列表
+  setInterval(async () => {
+    await fetchStatus();
+    await fetchDevices();
+  }, 3000);
+}
+
+init();

@@ -1,0 +1,141 @@
+{
+  "policies": [
+    {
+      "id": "pol_smartedu",
+      "name": "国家智慧教育平台专线",
+      "description": "放行国家中小学/高等教育智慧教育平台及多媒体 CDN 依赖",
+      "isActive": true,
+      "urlAllowlist": [
+        "smartedu.cn",
+        "alicdn.com",
+        "bdstatic.com",
+        "qq.com",
+        "tencent.com",
+        "gtimg.com",
+        "gtimg.cn",
+        "qpic.cn",
+        "volces.com",
+        "aliyuncs.com"
+      ],
+      "processBlacklist": [
+        "chrome",
+        "firefox",
+        "opera",
+        "brave",
+        "360chrome",
+        "360se",
+        "sogouexplorer",
+        "qqbrowser",
+        "2345explorer",
+        "steam",
+        "epicgameslauncher",
+        "wegame"
+      ],
+      "disableDevTools": true,
+      "disableInPrivate": true,
+      "disableExtensions": true,
+      "disableNewProfile": true,
+      "disableDnsOverHttps": true,
+      "updatedAt": "2026-08-31T00:49:23.297Z"
+    },
+    {
+      "id": "pol_mooc",
+      "name": "大学 MOOC 与自习专线",
+      "description": "放行中国大学MOOC、学堂在线、智慧树等在线课程",
+      "isActive": true,
+      "urlAllowlist": [
+        "icourse163.org",
+        "mooc.cn",
+        "xuetangx.com",
+        "zhihuishu.com",
+        "163.com",
+        "netease.com",
+        "alicdn.com"
+      ],
+      "processBlacklist": [
+        "chrome",
+        "firefox",
+        "opera",
+        "brave",
+        "360chrome",
+        "360se",
+        "sogouexplorer",
+        "qqbrowser",
+        "2345explorer",
+        "steam",
+        "epicgameslauncher",
+        "wegame"
+      ],
+      "disableDevTools": true,
+      "disableInPrivate": true,
+      "disableExtensions": true,
+      "disableNewProfile": true,
+      "disableDnsOverHttps": true,
+      "updatedAt": "2026-08-31T00:49:23.297Z"
+    },
+    {
+      "id": "pol_coding",
+      "name": "计算机编程与实训专线",
+      "description": "放行力扣、GitHub、MDN Web 教学与菜鸟教程 (允许开启 F12 调试)",
+      "isActive": true,
+      "urlAllowlist": [
+        "leetcode.cn",
+        "github.com",
+        "githubusercontent.com",
+        "developer.mozilla.org",
+        "runoob.com",
+        "csdn.net"
+      ],
+      "processBlacklist": [
+        "steam",
+        "epicgameslauncher",
+        "wegame",
+        "360se",
+        "2345explorer"
+      ],
+      "disableDevTools": false,
+      "disableInPrivate": true,
+      "disableExtensions": true,
+      "disableNewProfile": true,
+      "disableDnsOverHttps": true,
+      "updatedAt": "2026-08-31T00:49:23.297Z"
+    },
+    {
+      "name": "1",
+      "description": "",
+      "urlAllowlist": [
+        "smartedu.cn",
+        "icourse163.org",
+        "alicdn.com",
+        "bdstatic.com"
+      ],
+      "processBlacklist": [
+        "chrome",
+        "firefox",
+        "opera",
+        "brave",
+        "360chrome",
+        "360se",
+        "sogouexplorer",
+        "qqbrowser",
+        "2345explorer",
+        "steam",
+        "epicgameslauncher",
+        "wegame"
+      ],
+      "disableDevTools": true,
+      "disableInPrivate": true,
+      "disableExtensions": true,
+      "disableNewProfile": true,
+      "disableDnsOverHttps": true,
+      "disableTaskManager": true,
+      "disableRegedit": true,
+      "isActive": true,
+      "updatedAt": "2026-08-31T00:51:19.757Z",
+      "id": "pol_1788137479757"
+    }
+  ],
+  "activePolicyId": "pol_smartedu",
+  "isGlobalEnforced": true,
+  "adminPassword": "admin"
+}

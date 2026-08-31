@@ -1,0 +1,146 @@
+# EduGuard 机房学生 Edge 学习专线上网管控系统 (云端智能版)
+
+> 专为 **Windows 10 / Windows 11** 机房环境打造。由 **教师端云管理控制台** 与 **学生端云管托盘客户端** 组成，实现秒级批量策略下发、Edge 白名单锁定与娱乐防沉迷。
+
+---
+
+## 🧰 环境要求
+
+| 角色 | 用途 | 需要安装 |
+|------|------|----------|
+| 教师机（运行控制台） | 启动教师端服务 | [Node.js](https://nodejs.org/) ≥ 18（`start_server.bat` 一键运行） |
+| 学生机（运行客户端） | 运行分发包 | 无需任何环境（分发包为自包含单文件，已内含完整 .NET 8 运行库） |
+| 开发机（编译客户端） | 修改/重新编译源码 | [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) + Node.js ≥ 18 |
+
+---
+
+## 📂 项目结构说明
+
+```
+EduGuard/
+├── EduGuard.Server/                  # 教师端云管后台 (Node.js + Web Dashboard)
+│   ├── src/
+│   │   ├── server.js                # API 服务与 WebSocket 广播中心
+│   │   ├── store.js                 # 策略模板与在线设备状态管理
+│   │   └── public/                  # 现代教师端 Web 控制面板
+│   └── package.json
+├── EduGuard.Client/                  # 学生端 .NET 8 完整源码工程
+│   ├── EduGuard.Core/               # 核心库：代理设置 / Edge 策略 / 白名单逻辑
+│   ├── EduGuard.Service/            # 后台守护服务 (Windows Service, 可选部署)
+│   ├── EduGuard.Tray/               # 学生端托盘主程序 (WinForms, 分发包主体)
+│   └── EduGuard.Tester/             # 命令行调试测试工具
+├── publish/                          # 🚫 构建输出 (已加入 .gitignore)
+│   └── standalone/                  # 各项目自包含发布产物
+├── 学生端分发包_云管托盘版/          # 📦 需分发到学生电脑的免安装绿色包
+│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (独立免安装，内含完整运行库)
+│   ├── config.json                  # 配置文件 (指定教师机 WebSocket 地址)
+│   ├── 启动学生端.bat               # 手动启动脚本
+│   ├── 添加开机自启.bat             # 一键加入 Windows 开机启动
+│   ├── 取消开机自启.bat             # 一键取消开机启动
+│   └── 一键恢复当前电脑上网.bat     # 本地应急一键解控脚本
+├── start_server.bat                 # 教师端一键启动服务脚本 (端口 3000)
+├── stop_server.bat                  # 教师端一键停止服务脚本 (结束 3000 端口进程)
+├── build_client.bat                 # 客户端一键编译并更新学生端分发包
+├── 一键恢复当前电脑上网.bat         # 教师机本地应急解控脚本
+├── EduGuard.sln                     # .NET 8 客户端完整源码工程
+└── README.md
+```
+
+---
+
+## 🚀 部署与使用流程（只需 2 步）
+
+### 第一步：教师端启动控制台
+1. 双击运行根目录下的 [`start_server.bat`](file:///D:/Projects/new/start_server.bat)；
+2. 浏览器自动或手动打开：**`http://localhost:3000`**；
+3. 顶部导航栏会自动显示当前教师机的局域网 IP（例如：`192.168.31.104:3000`）。
+
+> 💡 也可从源码手动启动：
+> ```powershell
+> cd EduGuard.Server
+> npm install        # 仅首次需要
+> npm start
+> ```
+
+> 🛑 **停止控制台**：在服务运行的控制台窗口按 **Ctrl + C** 即可（窗口关闭即服务停止）。
+> 若窗口已找不到或怀疑有残留进程，可双击根目录的 **`stop_server.bat`** 一键结束占用 3000 端口的进程，或手动执行：
+> ```powershell
+> Get-NetTCPConnection -LocalPort 3000 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
+> ```
+> 停止后教师端控制台不可访问、学生端会显示离线（学生机本地策略保持不变），重新运行 `start_server.bat` 即可恢复。
+
+---
+
+### 第二步：学生机部署分发
+将整个 **[`学生端分发包_云管托盘版`](file:///D:/Projects/new/学生端分发包_云管托盘版)** 文件夹复制到学生机上：
+
+1. **设置教师机 IP**：
+   打开 `config.json`，填入教师机局域网 IP：
+   ```json
+   {
+     "serverWsUrl": "ws://192.168.31.104:3000/ws/client"
+   }
+   ```
+   *(或在学生机启动托盘后，右键小盾牌 -> 点击【⚙️ 配置教师端服务器 IP】直接输入)*。
+
+2. **启动与开机自启**：
+   - 双击 **`启动学生端.bat`** 立即运行；
+   - 双击 **`添加开机自启.bat`** 即可让学生机开机自动后台连接教师端。
+
+---
+
+## 🛠️ 从源码编译客户端（开发者指南）
+
+> 仅在需要修改客户端源码时阅读本节。所有命令均在 **仓库根目录** `d:\Projects\new` 下、以 **PowerShell** 执行；必须使用 **Windows** 系统（客户端依赖 WinForms）。
+
+### 1. 调试编译（日常开发）
+
+```powershell
+dotnet build EduGuard.sln -c Debug
+dotnet run --project EduGuard.Client\EduGuard.Tray   # 调试运行托盘程序
+```
+
+### 2. 一键发布并更新分发包
+
+双击根目录的 **`build_client.bat`**，或手动执行：
+
+```powershell
+dotnet publish EduGuard.Client/EduGuard.Tray/EduGuard.Tray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish\standalone\EduGuardTray; Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发包_云管托盘版\" -Force
+```
+
+说明：
+- 发布为**自包含单文件 exe**（约 150MB，免安装、内联完整运行库），学生机**无需安装 .NET 运行时**；
+- 管理员密码由教师端统一管理并实时同步至学生端运行内存，学生端本地 `config.json` 仅保留 `serverWsUrl`，防学生窥探密码；
+- 拷贝只会覆盖更新 `EduGuard.Tray.exe`，分发包中的 `config.json` 和 `.bat` 脚本不受影响；
+- 如需发布后台服务/测试工具（可选）：`dotnet publish EduGuard.Client\EduGuard.Service -c Release -r win-x64 --self-contained true -o publish\standalone\EduGuardService`。
+
+### 3. 编译常见问题
+
+| 现象 | 解决办法 |
+|------|----------|
+| `NETSDK1045: 指定的框架不支持` | 未安装 .NET 8 SDK，或 SDK 版本过低，请安装 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) |
+| 还原 NuGet 包超时 | 配置国内镜像：`dotnet nuget add source https://nuget.cdn.azure.cn/v3/index.json -n cn` |
+| 拷贝时报文件被占用 | 先退出正在运行的 EduGuard.Tray.exe 托盘程序 |
+
+---
+
+## 🎮 教师端核心功能
+
+- **实时状态监控**：学生机启动后，控制台自动显示学生机上线（🟢 绿点）。
+- **一键全机房推流**：点击任意课程策略的 **【🚀 立即推送到全机房】**，全机房学生端 1 秒内同步生效并锁定 Edge。
+- **一键全机房解控**：点击顶部红色的 **【🔓 一键解除全机房限制】**，全机房电脑 1 秒内恢复自由上网。
+- **自定义白名单**：点击 **【➕ 新建白名单策略】** 可随意增删放行域名及安全加固项。
+
+---
+
+## ❓ 其他常见问题
+
+- **端口 3000 被占用 / 之前的控制台没关**：双击根目录的 **`stop_server.bat`** 一键停止，或手动结束进程：
+  ```powershell
+  # 查找占用进程并结束（PowerShell）
+  Get-NetTCPConnection -LocalPort 3000 -State Listen
+  taskkill /PID <上一步查到的PID> /F
+  ```
+- **学生机托盘显示离线**：检查学生机 `config.json` 的 IP 是否为教师机当前局域网 IP；确认教师机防火墙已放行 3000 端口。
+- **杀毒软件报毒 / 拦截**：单文件自包含 exe 体积较大，可能被误报，请在教师机/学生机杀毒软件中添加信任目录。
+

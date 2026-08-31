@@ -1,0 +1,98 @@
+# ========================
+# .NET (EduGuard.Client/*)
+# ========================
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio 用户配置与缓存
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+
+# Rider / VS Code
+.idea/
+*.sln.iml
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# 测试结果
+[Tt]est[Rr]esult*/
+TestResult.xml
+
+# NuGet
+*.nupkg
+*.snupkg
+**/packages/*
+!**/packages/build/
+*.nuget.props
+*.nuget.targets
+project.lock.json
+
+# 发布产物
+publish/
+!publish/.gitkeep
+
+# ========================
+# Node.js (EduGuard.Server)
+# ========================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm
+.yarn/cache
+.yarn/unplugged
+.yarn/build-state.yml
+.pnp.*
+
+# 环境变量（保留示例文件）
+.env
+.env.*
+!.env.example
+
+# 前端/构建输出
+.next/
+dist/
+build/
+out/
+standalone/
+
+# ========================
+# 运行时与日志
+# ========================
+*.log
+logs/
+pids/
+*.pid
+*.seed
+
+# ========================
+# 项目特定：分发/打包产物
+# ========================
+学生端分发包_云管托盘版/
+
+# ========================
+# 操作系统
+# ========================
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ========================
+# 临时与备份文件
+# ========================
+*.tmp
+*.bak
+*.swp
+*~
