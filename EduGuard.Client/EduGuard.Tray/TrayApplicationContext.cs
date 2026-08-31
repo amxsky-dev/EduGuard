@@ -465,6 +465,15 @@ namespace EduGuard.Tray
 
         private void OnSetServerClicked(object? sender, EventArgs e)
         {
+            var pwdPrompt = new PasswordPromptForm("请输入管理员密码以修改服务器配置:");
+            if (pwdPrompt.ShowDialog() != DialogResult.OK) return;
+
+            if (pwdPrompt.Password != _adminPassword)
+            {
+                MessageBox.Show("密码错误，拒绝修改服务器配置！", "鉴权失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
             var prompt = new InputDialogForm("配置教师端服务器 WebSocket 地址:", _serverWsUrl);
             if (prompt.ShowDialog() == DialogResult.OK && !string.IsNullOrWhiteSpace(prompt.InputText))
             {

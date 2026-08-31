@@ -29,14 +29,17 @@
         "2345explorer",
         "steam",
         "epicgameslauncher",
-        "wegame"
+        "wegame",
+        "weixin"
       ],
       "disableDevTools": true,
       "disableInPrivate": true,
       "disableExtensions": true,
       "disableNewProfile": true,
       "disableDnsOverHttps": true,
-      "updatedAt": "2026-08-31T00:49:23.297Z"
+      "updatedAt": "2026-08-31T02:45:29.602Z",
+      "disableTaskManager": true,
+      "disableRegedit": true
     },
     {
       "id": "pol_mooc",

@@ -89,10 +89,14 @@ async function fetchStatus() {
     devicesOnlineNum.textContent = data.onlineDevices;
 
     const teacherIpText = document.getElementById('teacher-ip-text');
-    if (teacherIpText && Array.isArray(data.serverIps) && data.serverIps.length > 0) {
-      // 优先显示 Wi-Fi 或以太网 IP
-      const mainIp = data.serverIps.find(i => i.ip.startsWith('192.168.') || i.ip.startsWith('10.')) || data.serverIps[0];
-      teacherIpText.textContent = `${mainIp.ip}:3000`;
+    if (teacherIpText) {
+      const currentHost = window.location.hostname;
+      if (currentHost && currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
+        teacherIpText.textContent = `${currentHost}:3000`;
+      } else if (Array.isArray(data.serverIps) && data.serverIps.length > 0) {
+        const mainIp = data.serverIps.find(i => i.ip.startsWith('192.168.')) || data.serverIps[0];
+        teacherIpText.textContent = `${mainIp.ip}:3000`;
+      }
     }
 
     isGlobalEnforced = data.isGlobalEnforced;
