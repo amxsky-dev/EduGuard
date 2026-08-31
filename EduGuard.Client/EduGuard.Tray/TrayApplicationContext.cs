@@ -336,6 +336,11 @@ namespace EduGuard.Tray
                     EdgePolicyManager.ApplyPolicy(_activePolicy, out _);
                 }
             }
+            else if (_activePolicy != null && !_activePolicy.IsActive && EdgePolicyManager.IsPolicyEnforced())
+            {
+                Log("检测到当前处于自由上网模式但注册表残留阻断策略，执行自愈清理...");
+                EdgePolicyManager.ClearPolicy(out _);
+            }
             RefreshUI();
         }
 
@@ -567,13 +572,20 @@ namespace EduGuard.Tray
         {
             try
             {
+                // 0. 先尝试停止后台服务（在任何清理动作之前）：服务存活期间其自愈循环
+                //    会每 5 秒把策略重新写回；未提权时 net stop / sc delete 会静默失败（系统错误 5），
+                //    若不校验就会造成"提示卸载成功、机器却被持续管控"。
+                //    即便此处没能停掉服务，后续写入的 .uninstalled 标记也会让服务在数秒内自行停止。
+                bool serviceStopped = TryStopBackgroundService();
+
                 _notifyIcon.Visible = false;
                 _statusTimer.Stop();
                 _cloudClient?.Dispose();
                 _watchdog?.Dispose();
 
-                // 1. 完全清除注册表策略
-                EdgePolicyManager.ClearPolicy(out _);
+                // 1. 完全清除注册表策略（失败时如实报告，不无条件宣称成功）
+                bool registryCleared = EdgePolicyManager.ClearPolicy(out string clearErr);
+                Log($"[彻底卸载] 清理注册表结果: ok={registryCleared}, err={clearErr}");
 
                 // 2. 删除开机自启任务与注册表 Run 键
                 try
@@ -615,15 +627,29 @@ namespace EduGuard.Tray
                 catch { }
 
                 // 3. 删除 ProgramData 缓存与数据目录并写入卸载标记
+                //    （保留 agent.log 供事后排查，不再连同日志一起抹掉）
                 try
                 {
                     var programDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EduGuard");
+                    var logPath = Path.Combine(programDataDir, "agent.log");
+                    string? preservedLog = null;
+                    try
+                    {
+                        if (File.Exists(logPath)) preservedLog = File.ReadAllText(logPath);
+                    }
+                    catch { }
+
                     if (Directory.Exists(programDataDir))
                     {
                         Directory.Delete(programDataDir, recursive: true);
                     }
                     Directory.CreateDirectory(programDataDir);
                     File.WriteAllText(Path.Combine(programDataDir, ".uninstalled"), "uninstalled");
+
+                    if (preservedLog != null)
+                    {
+                        try { File.AppendAllText(logPath, preservedLog); } catch { }
+                    }
                 }
                 catch { }
 
@@ -640,13 +666,25 @@ namespace EduGuard.Tray
                 }
                 catch { }
 
+                // 最终提示如实反映各项清理结果，不再无条件宣称成功
+                var lines = new List<string>();
+                lines.Add(registryCleared
+                    ? "✓ Edge 浏览器上网限制已解除"
+                    : "⚠ 注册表清理未完全成功：" + (string.IsNullOrWhiteSpace(clearErr) ? "权限不足" : clearErr));
+                lines.Add(serviceStopped
+                    ? "✓ 后台服务已停止并移除"
+                    : "⚠ 后台服务未能立即停止（需要管理员权限）；它会在数秒内检测到卸载标记后自行停止，若持续运行请以管理员身份重试卸载");
+                lines.Add("✓ 开机自启任务已清除");
+                lines.Add("✓ 本地数据与策略缓存已清空（agent.log 已保留供排查）");
+                bool allOk = registryCleared && serviceStopped;
+
                 MessageBox.Show(
-                    "EduGuard 学生端管控已彻底移除！\n\n" +
-                    "✓ Edge 浏览器已恢复全网自由访问\n" +
-                    "✓ 开机自启任务已清除\n" +
-                    "✓ 本地数据与策略缓存已清空\n\n" +
-                    "电脑已完全恢复至初始状态。如需彻底删除程序文件，您可直接删除本程序所在文件夹。",
-                    "彻底卸载完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    (allOk ? "EduGuard 学生端管控已彻底移除！\n\n" : "EduGuard 学生端卸载完成（存在需要注意的项）：\n\n") +
+                    string.Join("\n", lines) +
+                    "\n\n如需彻底删除程序文件，您可直接删除本程序所在文件夹。",
+                    allOk ? "彻底卸载完成" : "卸载完成（有警告）",
+                    MessageBoxButtons.OK,
+                    allOk ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
             catch (Exception ex)
             {
@@ -656,6 +694,47 @@ namespace EduGuard.Tray
             {
                 Application.Exit();
             }
+        }
+
+        /// <summary>
+        /// 尝试停止并删除 EduGuard 后台服务。
+        /// 返回 true 表示服务已不存在或已成功停止；false 表示服务仍在运行（典型原因：当前进程未提权）。
+        /// </summary>
+        private static bool TryStopBackgroundService()
+        {
+            bool IsServiceRunning()
+            {
+                try
+                {
+                    return Process.GetProcessesByName("EduGuard.Service").Length > 0;
+                }
+                catch
+                {
+                    return false;   // 无法探测时按未运行处理，交由 .uninstalled 标记兜底
+                }
+            }
+
+            if (!IsServiceRunning()) return true;
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c net stop EduGuardService & sc stop EduGuardService & sc config EduGuardService start= disabled & sc delete EduGuardService",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                })?.WaitForExit(15000);
+            }
+            catch { }
+
+            // 等待服务进程真正退出后再复检（最多 6 秒）
+            for (int i = 0; i < 6; i++)
+            {
+                Thread.Sleep(1000);
+                if (!IsServiceRunning()) return true;
+            }
+            return false;
         }
 
         private void SafeInvoke(Action action)

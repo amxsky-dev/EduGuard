@@ -100,6 +100,9 @@ class DataStore {
     this.activePolicyId = "pol_smartedu";
     this.isGlobalEnforced = false;
     this.adminPassword = "admin";
+    this.users = [
+      { username: 'admin', password: 'admin', name: '主管理员', createdAt: new Date().toISOString() }
+    ];
     this.logs = [];
     this.lastSaveError = null;
 
@@ -120,8 +123,26 @@ class DataStore {
         if (typeof json.isGlobalEnforced === 'boolean') {
           this.isGlobalEnforced = json.isGlobalEnforced;
         }
-        if (json.adminPassword) {
+        if (typeof json.adminPassword === 'string') {
           this.adminPassword = json.adminPassword;
+        }
+        if (Array.isArray(json.users) && json.users.length > 0) {
+          this.users = json.users;
+          const adminUser = this.users.find(u => u.username.toLowerCase() === 'admin');
+          if (adminUser) {
+            this.adminPassword = adminUser.password;
+          } else {
+            this.users.unshift({
+              username: 'admin',
+              password: this.adminPassword || 'admin',
+              name: '主管理员',
+              createdAt: new Date().toISOString()
+            });
+          }
+        } else if (typeof json.adminPassword === 'string' && json.adminPassword.trim()) {
+          this.users = [
+            { username: 'admin', password: json.adminPassword, name: '主管理员', createdAt: new Date().toISOString() }
+          ];
         }
       }
     } catch (e) {
@@ -148,7 +169,8 @@ class DataStore {
         policies: this.policies,
         activePolicyId: this.activePolicyId,
         isGlobalEnforced: this.isGlobalEnforced,
-        adminPassword: this.adminPassword
+        adminPassword: this.getAdminPassword(),
+        users: this.users
       };
       const tmpPath = `${this.dataPath}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf-8');
@@ -173,15 +195,99 @@ class DataStore {
   }
 
   getAdminPassword() {
-    return this.adminPassword || "admin";
+    const admin = this.users.find(u => u.username.toLowerCase() === 'admin');
+    return admin ? admin.password : (this.adminPassword || 'admin');
   }
 
   setAdminPassword(pwd) {
     if (pwd && typeof pwd === 'string') {
-      this.adminPassword = pwd.trim();
+      const cleanPwd = pwd.trim();
+      this.adminPassword = cleanPwd;
+      const admin = this.users.find(u => u.username.toLowerCase() === 'admin');
+      if (admin) {
+        admin.password = cleanPwd;
+      } else {
+        this.users.unshift({
+          username: 'admin',
+          password: cleanPwd,
+          name: '主管理员',
+          createdAt: new Date().toISOString()
+        });
+      }
       this.saveData();
     }
-    return this.adminPassword;
+    return this.getAdminPassword();
+  }
+
+  getUsers(includePassword = false) {
+    return this.users.map(u => ({
+      username: u.username,
+      name: u.name || u.username,
+      createdAt: u.createdAt,
+      ...(includePassword ? { password: u.password } : {})
+    }));
+  }
+
+  validateUser(username, password) {
+    if (!username || !password) return null;
+    const user = this.users.find(u => u.username.toLowerCase() === username.trim().toLowerCase());
+    if (user && user.password === password) {
+      return {
+        username: user.username,
+        name: user.name || user.username
+      };
+    }
+    return null;
+  }
+
+  saveUser({ username, password, name }) {
+    if (!username || typeof username !== 'string' || !username.trim()) {
+      throw new Error('账号名称不能为空');
+    }
+    const uname = username.trim();
+    const existingIndex = this.users.findIndex(u => u.username.toLowerCase() === uname.toLowerCase());
+
+    if (existingIndex >= 0) {
+      const existing = this.users[existingIndex];
+      if (password && typeof password === 'string' && password.trim()) {
+        existing.password = password.trim();
+      }
+      if (name !== undefined && typeof name === 'string') {
+        existing.name = name.trim() || existing.username;
+      }
+      if (uname.toLowerCase() === 'admin') {
+        this.adminPassword = existing.password;
+      }
+      this.saveData();
+      return { username: existing.username, name: existing.name };
+    } else {
+      if (!password || typeof password !== 'string' || !password.trim()) {
+        throw new Error('新增账号必须设置密码');
+      }
+      const newUser = {
+        username: uname,
+        password: password.trim(),
+        name: (name && typeof name === 'string' && name.trim()) ? name.trim() : uname,
+        createdAt: new Date().toISOString()
+      };
+      this.users.push(newUser);
+      this.saveData();
+      return { username: newUser.username, name: newUser.name };
+    }
+  }
+
+  deleteUser(username) {
+    if (!username) return false;
+    if (username.trim().toLowerCase() === 'admin') {
+      throw new Error('主管理员账号 (admin) 为系统核心，不可删除');
+    }
+    const before = this.users.length;
+    this.users = this.users.filter(u => u.username.toLowerCase() !== username.trim().toLowerCase());
+    if (this.users.length !== before) {
+      this.saveData();
+      return true;
+    }
+    return false;
   }
 
   getPolicies() {
@@ -210,6 +316,10 @@ class DataStore {
       this.policies[existingIndex] = { ...this.policies[existingIndex], ...policy };
       result = this.policies[existingIndex];
     } else {
+      // 新建策略：达到上限时显式拒绝，而不是静默丢弃后仍谎报成功
+      if (this.policies.length >= 50) {
+        throw new Error('策略数量已达上限 50 条，请先删除不再使用的策略后再新建');
+      }
       if (!policy.id) {
         policy.id = "pol_" + Date.now() + "_" + Math.random().toString(36).substring(2, 10);
       }
@@ -226,11 +336,14 @@ class DataStore {
   }
 
   upsertDevice(deviceInfo, ws) {
-    const machineId = deviceInfo.machineId || deviceInfo.hostname || "unknown";
+    const info = (deviceInfo && typeof deviceInfo === 'object' && !Array.isArray(deviceInfo)) ? deviceInfo : {};
+    const machineId = (info.machineId && typeof info.machineId === 'string' && info.machineId.trim())
+      ? info.machineId.trim()
+      : (info.hostname && typeof info.hostname === 'string' && info.hostname.trim() ? info.hostname.trim() : ("dev_" + Math.random().toString(36).substring(2, 10)));
     const existing = this.devices.get(machineId) || {};
     const updated = {
       ...existing,
-      ...deviceInfo,
+      ...info,
       machineId,
       ws,
       lastSeen: new Date().toISOString(),

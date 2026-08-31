@@ -1,141 +1,141 @@
-## 代码审查报告（第七轮 · 终审核验）
+## 代码审查报告
 
 > 审查模式：双层审查（子代理扫描 + 主代理终审）　　复核策略：分级复核
-> **威胁模型**：使用者为**小学生**，技术能力有限，**不存在针对性攻击者**。安全与加密从简，**审查重点为稳定性与可恢复性**。
-> **本轮排除项（按用户指定）**：`start_server.bat`、`stop_server.bat`，以及所有已从仓库删除的脚本（`build_client.bat`、分发包内 `启动学生端.bat`）。上述文件不做审查，其历史遗留项在本报告中标注为「排除」而非「未修复」。
-> 审查范围：全量源码（排除上述文件）。脚本/分发区按回退条款由主代理直审
+> **威胁模型**：使用者为**小学生**，技术能力有限，不存在针对性攻击者。明文存储/传输、无鉴权、CORS 开放等**均不记为问题**；审查重心为**稳定性**（服务不崩、状态准确、界面不卡）与**可恢复性**（学生电脑绝不能被永久锁死，教师端操作结果必须真实可信）。
+> **审查输入**：`git status` 显示 17 个文件存在未提交变更，首次同时覆盖 Server 区与 Client 区（`main` 与 `origin/main` 同步，仍为 4 个提交）。上一轮 9 项 Major 中 5 项已实质修复。
+> **范围说明**：`.bat` 文件本轮**未发生任何改动**（分发包内 4 个 bat 时间戳均为 8/31 14:25:55），沿用上一轮的排除约定；由此产生的审查覆盖缺口见文末待确认项第 1 条。
 
 ### 总体评价
 
-**上一轮唯一的 Critical 已实质修复**：应急脚本新增 `reg query HKU` 遍历 `HKEY_USERS\S-1-5-21-*` 的跨账户清理（`一键恢复当前电脑上网.bat:64-81`），摆脱了"提权后 HKCU 归属错误"的困境——这是六轮以来最关键的一处改进。**本轮无 Critical 级发现。**
+**跨五轮的未决风险已闭环**：`EduGuard.Tray.csproj` 补齐 `PublishSingleFile`/`SelfContained`/`RuntimeIdentifier`/`IncludeNativeLibrariesForSelfExtract`，publish 不再产出原生 dll，分发包 exe（71MB，启用压缩）与 publish 产物一致——按 README 自述规则，分发包自此完整。落盘时序、payload 校验、广播漏发窗口、白名单为空的状态判定、看门狗启动加锁等也已修复。
 
-其余修复也大面积落地：`server.js` 的 30 秒 ping/pong + `terminate()` 探活经核对**时序正确、不会误杀健康连接**；`store.js` 与 `PolicyCache.cs` 的原子写实现正确；`Program.cs` 的互斥量等待、废弃锁恢复与异常落盘完整；`ProcessWatchdog.IsRunning` 已校验任务存活；`CloudSyncClient` 分片接收已落地；`ApplyPolicyDirectly` 已按 `ok` 分支。
+但本轮新增两条 Major 级路径：**策略达 50 条后新建的策略被静默丢弃且仍返回成功**（数据丢失），以及**未提权卸载时 `net stop` 失败被吞、服务版持续回写导致锁死**。此外看门狗误杀教学软件、服务初始化异常后仍自愈、送达数无 ack 三项未修复。整体建议：处理新增的两条 Major 后再投入课堂。
 
-但本轮也引入/暴露了两条新的 Major，且**"失败静默"已成为系统性问题**（横跨服务端落盘、客户端缓存、看门狗删除、前端操作四类）：
+### 上一轮 Major 修复核实
 
-1. **看门狗新增的 `"Tor"` 三字符签名会误杀教学软件**——`Contains` 子串匹配会命中 `Monitor`/`Editor`/`Creator`/`Vector`/`History` 等常见产品描述。
-2. **删除启动脚本后，标准账户学生无法启动客户端**——`app.manifest` 为 `requireAdministrator` 且已无提权启动脚本，双击 exe 需管理员凭据。
+| # | 上一轮 Major | 结论 | 证据 |
+|---|-------------|------|------|
+| 1 | 落盘失败先改内存、控制台谎报管控状态 | ✅ **已修复** | `server.js:298-310`（push）、`:323-333`（clear）：保存前一状态 → 改内存 → `saveData()` → 失败则**回滚内存**并 500「操作已取消」；广播仅在写盘成功后执行（`:312`、`:335`）。日志文案改为"已向 N 台在线学生机发送推送" |
+| 2 | 设备键取客户端自报机器名导致漏发解控 | 🟡 **部分修复** | 广播已改为遍历 `wss.clients` 直达所有 socket（`server.js:40`），**漏发解控问题已消除** ✅；但设备键仍取客户端自报值（`store.js:339-342`；`CloudSyncClient.cs:125,153`），控制台计数仍失真（见 Major-6） |
+| 3 | deliveredCount 无 ack 支撑 | ❌ **未修复** | `server.js:43-44` 仍只是 `ws.send()` 入队成功即 `count++`；全仓无 ack 实现（仅 `PolicyModels.cs:86` 注释保留 `policy_ack`） |
+| 4 | 分发包缺少原生 dll | ✅ **已修复** | `EduGuard.Tray.csproj:11-18` 新增 `PublishSingleFile`/`SelfContained`/`RuntimeIdentifier=win-x64`/`IncludeNativeLibrariesForSelfExtract`/`EnableCompressionInSingleFile`；`publish\standalone\EduGuardTray` 现仅含 exe + 2 个 pdb，无原生 dll；分发包 exe（71628412 B @ 18:05:42）与 publish 一致 |
+| 5 | HKLM 清理失败不可见且无重试 | 🟡 **部分修复** | `EdgePolicyManager.cs:196-203` 已如实置 `success=false` ✅；但卸载路径 `TrayApplicationContext.cs:594` 仍丢弃返回值、`:661-667` 无条件提示成功，且无周期重试（见 Major-2） |
+| 6 | 看门狗误杀 Chromium 内核教学软件 | ❌ **未修复** | `ProcessWatchdog.cs:24-30` 签名未变，`Chrome`/`Chromium`/`Firefox`/`WeGame` 均 ≥6 未被 `MinSignatureLength` 拦下；`:224-236` 仍为无边界 `Contains`；`SystemSafeProcesses:33-42` 未补充任何教学/投屏/会议进程 |
+| 7 | 白名单为空时状态判定与实际相反 | ✅ **已修复** | `EdgePolicyManager.cs:317-329` 的 `IsPolicyEnforced()` 恢复为只看 `URLBlocklist`，空白名单的阻断态在 UI 如实显示"课堂管控中"（`TrayApplicationContext.cs:360-376`），心跳亦如实上报 |
+| 8 | 彻底卸载不停止服务版 | 🟡 **部分修复** | 已加 `net stop`/`sc stop`/`sc delete`（`TrayApplicationContext.cs:583-589`），但**未校验退出码**、未提权时静默失败（见 Major-2） |
+| 9 | 服务初始化异常后仍持续自愈 | ❌ **未修复** | `Worker.cs:157-162` 捕获异常后照常进入 `:165` 的自愈 while，`_cloudClient` 为 null 时永不重建（见 Major-4） |
+| 10 | `data/store.json` 被 git 跟踪 | 🟡 **部分修复** | `.gitignore:95,96,99` 已忽略 `*.corrupt*`/`*.bak`/`*.tmp`；但**仍无 `data/` 条目**，`EduGuard.Server/data/store.json`（含明文 adminPassword）仍受版本控制 |
 
-### 修复声明核验（`draft.md` 28 项对照）
+### 脚本与分发一致性
 
-| # | 声明 | 结论 | 证据（主代理亲自验证） |
-|---|---|---|---|
-| 1 | 应急脚本 `HKEY_USERS` 跨账户清理 | 🟡 **部分属实** | `一键恢复当前电脑上网.bat:64-81`，`for /f` + `^|` 转义 + `$` 锚定（可排除 `_Classes`）语法正确 ✅。**但** `reg query HKU` 只枚举**已加载** hive，已注销学生的 NTUSER.DAT 未挂载时清理不到，而脚本仍打印「所有学生账户策略已精确清空」（见 Major-5） |
-| 2 | 互斥量 3 秒等待 + 废弃锁恢复 + 异常写日志 + try/catch | ✅ **属实** | `Program.cs:22` `WaitOne(3000, false)`；`:24-27` 捕获 `AbandonedMutexException` 后置 `hasHandle=true`（语义正确，异常时已取得所有权）；`:28-32` 创建/等待全包裹；`:41-51` 两个 handler 均写日志；`:60-67` finally 释放 |
-| 3 | HKLM 受限且仍残留时置 `success=false` | 🟡 **部分属实** | `EdgePolicyManager.cs:186-193`：HKLM 清理异常时若 `CheckEnforcedInHive(HKLM)` 仍为 true 则 `success=false` ✅（标准用户下 `OpenSubKey(writable:true)` 对 HKLM 会抛异常，主场景已覆盖）。**残留**：`ClearKeyPolicies:212-233` 逐句 `catch {}` 吞异常，个别值删除失败不冒泡 |
-| 4 | 密码原子落盘 + 脱机加载 | ✅ **属实** | `PolicyCache.cs:63-65` Guid 临时文件 + `File.Move(overwrite:true)`；`:70-82` `LoadAdminPassword`；`config.json` 已无密码字段 |
-| 5 | `stop_server.bat` | ⛔ **排除** | 按用户要求不审查 |
-| 6 | `AbortSignal.timeout` + `isPolling` 互斥 | 🟡 **部分属实** | 三个 GET 轮询已加超时（`:50,108,166`），`isPolling` 含 `finally` 释放 ✅。**但** 8 处操作类 POST 无超时：`:226`(下发)、`:243`(删除)、`:259`(解控)、`:357`(保存)、`:390`(广播)、`:411`(重启)、`:427`(关机)、`:472`(改密码) |
-| 7 | `添加开机自启.bat` 提权检测 | ✅ **属实** | `:7-12` `net session` + `Start-Process -Verb RunAs`；`:19` 注册任务 |
-| 8 | 分发包自包含单文件独立性 | ⏳ **无法静态核验** | exe 153MB 属自包含单文件，但 `publish\standalone\EduGuardTray` 仍产出 5 个原生 dll，连续五轮无实测结论（见待确认 1） |
-| 9 | `store.js` 原子写 + 空策略保留 + 上限 | 🟡 **部分属实** | 原子写 `:143-145` ✅；空策略数组保留 `:113-115` ✅；日志上限 100 `:277-279` ✅。**但**设备 500 上限仅在存在离线设备时生效，全在线时不淘汰（`:219-232`） |
-| 10 | 30 秒 ping/pong + terminate | ✅ **属实** | `server.js:34-45` 置 `isAlive=false` 后 `ping()`，次轮仍 false 则 `markDeviceOffline` + `terminate()`；`:61-63` pong 复位。与客户端 10 秒业务心跳、`store.js:253` 35 秒判定时序匹配，不会误杀健康连接 |
-| 11 | 崩溃异常写入 `agent.log` | ✅ **属实** | `Program.cs:41-51` + `:70-81` |
-| 12 | 看门狗签名扩充 + `IsRunning` 校验 | 🟡 **部分属实（引入新问题）** | `:43` 已校验 `_watchTask != null && !IsCompleted` ✅。**但**签名库新增的 `"Tor"` 等短串造成严重误杀（见 Major-1） |
-| 13 | 应急脚本编码与漏删值 | 🟡 **部分属实** | 删除项齐全（3 子键 + 10 值 + System 限制，`:36-86`）✅。**但**脚本无 `chcp 65001`，本工具按 UTF-8 解码得到正常中文，若文件实为 UTF-8 无 BOM 则 GBK 控制台下提示文字仍乱码（功能不受影响） |
-| 14 | 互斥量 try/catch | ✅ **属实** | `Program.cs:17-32` |
-| 15 | 5MB 接收上限 | 🟡 **部分属实** | `CloudSyncClient.cs:184-191` 超限 `break` 并丢弃 ✅。**但** `break` 后未排空剩余分片，后续帧被当作新消息起始，JSON 持续解析失败 |
-| 16 | `ApplyPolicyDirectly` 按 `ok` 分支 | ✅ **属实** | `TrayApplicationContext.cs:249-264` |
-| 17 | 心跳不重复广播 | ✅ **属实** | `server.js:94-96` heartbeat 分支仅 `upsertDevice`，无 send |
-| 18 | `start_server.bat` | ⛔ **排除** | 按用户要求不审查 |
-| 19 | Worker 补齐广播/密码订阅 | ✅ **属实** | `Worker.cs:146-155`（服务无 UI，广播仅写日志） |
-| 20 | `express.json` limit + 请求体校验 | 🟡 **部分属实** | `server.js:13` limit ✅；null/空 body 返回 400 而非 500 ✅。**残留**：`:149-151` 接受 `urlAllowlist: []`；`:157-166` DELETE 不校验 id 存在性仍返回 `success:true` |
-| 21 | UDP 异常已捕获 | ✅ 属实（复核项） | `discovery.js:16-18,32-34`，单播异常不崩溃 |
-| 22 | 徽标与呼吸灯 | 🟡 **部分属实** | `:96-101` 失败切红底并 `pulseDot.style.display='none'` ✅。**但**离线时在线数/设备卡片保留旧值；`index.html:26` 徽标文本仍硬编码 |
-| 23 | `PolicyCache` 原子写 | ✅ **属实** | `:32-34` Guid 临时文件 + `File.Move(overwrite:true)` |
-| 24 | `取消开机自启.bat` 纯 cmd | ✅ **属实** | `:19` `schtasks /delete /tn "EduGuard_AutoStart" /f` |
-| 25 | `trace2.log` 清理 | ✅ **属实** | 根目录已无该文件 |
-| 26 | 安全项豁免 | ✅ 接受 | 威胁模型下从简，不重复计入 |
-| 27 | 双份脚本同步 | ✅ **属实** | 根目录与分发包均为 5881 字节 |
-| 28 | 策略 ID 去碰撞 | 🟡 **部分属实** | `store.js:192` 为 `"pol_" + Date.now() + "_" + Math.random().toString(36).substring(2,6)`，随机段被**截断为 1~4 字符**（与声明的"完整 toString(36)"不符；毫秒戳已基本够用） |
-
-> 统计：属实 13 项、部分属实 11 项、排除 2 项、无法静态核验 1 项、接受豁免 1 项。**无"不属实"项**——这是六轮以来首次。
+| 检查项 | 结果 |
+|--------|------|
+| 应急恢复脚本可独立运行且与客户端锁定逻辑匹配 | ⛔ **沿用排除约定，未审查**。分发包 4 个 `.bat` 本轮时间戳未变（均 14:25:55），无新增改动 |
+| 脚本路径与 README 一致 | ⚠️ **未通过**。`README.md:78-82` 仍描述"教师机局域网 IP"及示例 `ws://192.168.31.104:3000/ws/client`，分发包 `config.json` 实际为 `ws://101.37.174.248:3000/ws/client`（公网 IP）；`README.md:116,126` 仍写"约 154MB"，与实际 71MB 不符 |
+| 编译失败有错误处理，不会误拷贝 | ⚠️ **无法评估**。`build_client.bat` 已删除，用户要求不审查 `.bat` |
+| config.json 格式与服务端路由匹配 | **通过**。`ws://<IP>:3000/ws/client` 与 `server.js` 的 `path: '/ws/client'` 一致；仅含 `serverWsUrl`、无密码字段 |
+| 分发包内无过期产物残留 | **通过**。publish 不再产出原生 dll，分发包 6 个文件（exe + config.json + 4 bat）与最新构建产物对应 |
 
 ### 问题列表
 
 | 编号 | 严重度 | 位置 | 问题描述 | 规范依据 |
 |------|--------|------|----------|----------|
-| 1 | 🟠 Major | `ProcessWatchdog.cs:21-23,200-216` | 签名库含 `"Tor"`/`"Opera"`/`"Chrome"` 等短串且为无边界 `Contains` 匹配：`Tor` 会命中 `Monitor`/`Editor`/`Creator`/`Vector`/`Director`/`History` 等常见产品描述，误杀教学与投屏软件 | 稳定性 · 误杀风险 |
-| 2 | 🟠 Major | `EduGuard.Tray\app.manifest:7`；分发包已无启动脚本 | `requireAdministrator` + 无提权启动脚本：标准账户学生双击 `EduGuard.Tray.exe` 需输入管理员凭据，否则程序完全无法启动；与声明"直接双击即可稳定启动"不符 | 可部署性 · 启动方式 |
-| 3 | 🟠 Major | `store.js:147-150`；`server.js:182` 等 5 处调用 | `saveData()` 失败仅 `console.error` 并返回 `false`，全部调用方忽略返回值，教师端照常提示"保存成功/已下发"，重启后配置静默丢失 | 可恢复性 · 静默失败 |
-| 4 | 🟠 Major | `store.js:108-129,143-145` | `store.json` 损坏时静默回退默认策略（`isGlobalEnforced` 可能为 true），且后续任意一次 `saveData()` 会用默认值覆盖损坏文件，无 `.bak` 备份、无告警，原策略不可恢复 | 可恢复性 · 持久化 |
-| 5 | 🟠 Major | `一键恢复当前电脑上网.bat:64-81,93-94` | `reg query HKU` 只枚举已加载 hive：已注销学生的 NTUSER.DAT 未挂载时残留清除不到，脚本仍打印「所有学生账户策略已精确清空」 | 可恢复性 · 解控完整性 |
-| 6 | 🟡 Minor | `store.js:219-232` | 设备 500 上限仅在存在离线设备时生效，全部在线时 `oldestKey` 恒为 null，退化为无上限 | 资源与性能 |
-| 7 | 🟡 Minor | `EdgePolicyManager.cs:210-233` | `ClearKeyPolicies` 每个删除独立 `catch {}`，个别值删除失败不冒泡，`ClearPolicy` 仍返回 `true` | 可恢复性 · 静默失败 |
-| 8 | 🟡 Minor | `app.js:226,243,259,357,390,411,427,472` | 8 处操作类 POST 无 `AbortSignal.timeout`：服务端卡死时 Promise 永不 settle，点击后既无 Toast 也无错误 | 稳定性 · 故障可见性 |
-| 9 | 🟡 Minor | `server.js:149-151`；`store.js:174-178` | 服务端接受 `urlAllowlist: []`；`normalizeUrlFilter` 也可能把正常输入滤成空数组 → 可保存 0 白名单策略，下发后学生机全断网 | 正确性 · 输入校验 |
-| 10 | 🟡 Minor | `server.js:157-166` | DELETE 不校验策略是否存在：删不存在的 id 仍返回 `success:true` 并写入"删除了策略 ID"审计日志 | 正确性 · 审计准确性 |
-| 11 | 🟡 Minor | `CloudSyncClient.cs:184-196` | 接收超限 `break` 后未排空剩余分片，后续帧被当作新消息起始，JSON 持续解析失败直到边界重同步 | 正确性 · 边界处理 |
-| 12 | 🟡 Minor | `CloudSyncClient.cs:49-66` | `Stop()` 只 Cancel + `Wait(1000)`，接收/心跳任务从不 await，`Start()` 亦不等待旧任务退出 | 稳定性 · 生命周期 |
-| 13 | 🟡 Minor | `ProcessWatchdog.cs:159,182-196`；`TrayApplicationContext.cs:91` | 800ms 全进程枚举并对非 Windows 目录进程读 `MainModule`/`FileVersionInfo`，低配机持续 CPU/磁盘开销 | 资源与性能 |
-| 14 | 🟡 Minor | `Program.cs:28-32,74-80`；`PolicyCache.cs:10-14,36,67`；`TrayApplicationContext.cs:34,559-567` | 三处持久化均在失败时空 catch：崩溃日志、`policy_cache.json`、密码写入 `C:\ProgramData\EduGuard`，标准权限下静默失败；`config.json` 写在程序目录，位于受保护位置时教师改的 IP 重启即回退 | 可恢复性 · 静默失败 |
-| 15 | 🟡 Minor | `EdgePolicyManager.cs:281-294` | 自愈判定仍只看 `URLBlocklist[1]=="*"` 且双 hive 取 OR，白名单/加固项被改不触发 | 正确性 · 自愈完整性 |
-| 16 | 🟡 Minor | `TrayApplicationContext.cs:565-573` | `agent.log` 无大小/时间轮转，多来源并发 `AppendAllText` 冲突时被吞 | 资源与性能 |
-| 17 | 🟡 Minor | `PolicyCache.cs:101`；`store.js:22-33,50-58,75-82`；`UrlFilterNormalizer.cs:32-35` | 离线兜底与默认策略仍含 `qq.com`/`alicdn.com`/`bdstatic.com` 等宽域；裸 `*` 仍被保留为放行项 | 白名单匹配 |
-| 18 | 🟡 Minor | `一键恢复当前电脑上网.bat:2`；`app.js:92-102`；`index.html:26` | 应急脚本无 `chcp 65001`；离线时在线数/设备卡片保留旧值；徽标文本仍硬编码 | 易用性 · 一致性 |
-| 19 | 🟡 Minor | `server.js:74-93`；`discovery.js:48-50`；`app.js:50` | register 分支三个 `ws.send()` 未校验 `readyState`；UDP 发送回调空分支吞错；`AbortSignal.timeout` 在 Edge 103 以下抛 TypeError 被吞，控制台永久显示假离线红标 | 稳定性 · 兼容性 |
-| 20 | 🟡 Minor | `server.js:10,12,34`；`store.js:102` | *(安全项留档)* WebSocket/REST 无鉴权、`cors()` 全开放、管理员密码默认 `admin` 且明文传输 | 安全 · 从简 |
-| 21 | 🔵 Nit | `ProcessWatchdog.cs:106-118,132`；`:151-167` | `Stop()` 立即 `Dispose()` CTS，`Task.Delay` 抛 `ObjectDisposedException` 不被 `OperationCanceledException` 捕获致任务静默故障；`SessionId` 获取失败即关闭会话过滤 | 稳定性 · 生命周期 |
-| 22 | 🔵 Nit | `一键恢复当前电脑上网.bat`；`store.js:192` | 根目录与分发包两份同名脚本需同步维护；策略 ID 随机段被截断为 1~4 字符 | 可维护性 |
+| 1 | 🟠 Major | `EduGuard.Server/src/store.js:322-327` | 策略达 50 条后新建的策略被 `slice(0,50)` 丢弃，却仍把已丢弃对象返回前端并记"创建成功" | 清单 A · 数据丢失 |
+| 2 | 🟠 Major | `TrayApplicationContext.cs:580-594,661-675`；`Worker.cs:165-177` | 未提权卸载时 `net stop`/`sc delete` 失败被静默吞掉，服务内存中策略仍生效并每 5 秒回写，托盘却提示已完全恢复 | 清单 B · 可恢复性 |
+| 3 | 🟠 Major | `Worker.cs:165-192`；对照 `TrayApplicationContext.cs:339-343` | 服务自愈循环只有 apply 分支，缺"策略停用但注册表仍阻断 → 清理残留"分支，服务版永不清除残留 | 清单 B · 自愈完整性 |
+| 4 | 🟠 Major | `Worker.cs:157-165` | 初始化异常仅记录日志后照常进入自愈循环，策略已生效但云端指令再也收不到，服务不重启即永久锁死 | 清单 B · 服务生命周期 |
+| 6 | 🟠 Major | `server.js:40-49`；`store.js:339-342`；`CloudSyncClient.cs:125,153` | 送达数无 ack 支撑仍被当作"送达"上报；设备键仍取客户端自报机器名，控制台在线台数长期少算、同键两台机状态互相干扰 | 清单 A · 状态准确 |
+| 7 | 🟡 Minor | `server.js:273-280` | 删除生效中的策略时先 `broadcast(policy_clear)` 后 `saveData()`，与本轮确立的"先落盘后广播"约定相反；落盘失败返回 500 时学生机已被解控 | 清单 A · 操作原子性 |
+| 8 | 🟡 Minor | `server.js:388-395` | 改密落盘失败时先 `return 500`，文案却称"密码已同步至在线学生机"，而 broadcast 在 return 之后根本未执行 | 清单 A · 提示准确性 |
+| 9 | 🟡 Minor | `server.js:14-20,173` | `activeTokens` 仅在 logout 时移除，无过期时间与数量上限；反复登录持续累积，进程重启后已登录控制台会突然跳回登录页 | 清单 A · 状态管理 |
+| 10 | 🟡 Minor | `store.js:342,354` | 客户端未提供 `machineId/hostname` 时每次心跳都生成新的随机键，同一台机器每 10 秒产生一条幽灵记录，最终挤掉真实在线设备 | 清单 A · 设备状态一致性 |
+| 11 | 🟡 Minor | `store.js:367-376` | 设备超 500 且无离线设备可淘汰时，仍删除**在线**设备记录且其 socket 未 `terminate`，该机永久脱离管控 | 清单 A · 设备淘汰 |
+| 12 | 🟡 Minor | `server.js:415-421` | `uncaughtException`/`unhandledRejection` 只记录不退出，进程带病存活 | 清单 A · 服务稳定 |
+| 13 | 🟡 Minor | `server.js:200`；`public/app.js:664-666` | 密码未变化时服务端不广播，前端 toast 无条件声称"已同步至全机房学生端" | 清单 A · 提示准确性 |
+| 14 | 🟡 Minor | `ProcessWatchdog.cs:22,28` | `"QQ浏览器"` 长度为 5，小于 `MinSignatureLength=6`，被无条件 `continue` 跳过且无任何日志，该签名静默失效 | 清单 B · 黑名单完整性 |
+| 15 | 🟡 Minor | `TrayApplicationContext.cs:362-365,445-448` | 注册表白名单读取为空时回退为 `_activePolicy.UrlAllowlist`，注册表写入失败（实际全网阻断）时仍显示"已放行 N 个网址" | 清单 B · 状态显示 |
+| 16 | 🟡 Minor | `EduGuard.Tray.csproj:14-18`；`README.md:106,116,126` | csproj 写死 `RuntimeIdentifier=win-x64` + `SelfContained`，`dotnet build`/`dotnet run` 亦受影响、体积巨大且无法用于 ARM/x86；`EnableCompressionInSingleFile` 未写入 README，且未说明单文件自解压到 `%TEMP%\.net\...` 的首次启动开销与依赖 | 清单 B · 构建配置 |
+| 17 | 🟡 Minor | `CloudSyncClient.cs:165-169` | 心跳循环通用异常仍 `catch { break; }` 静默终止，单次发送异常即结束本次连接的全部心跳且不记录原因 | 清单 B · 连接保活 |
+| 18 | 🟡 Minor | `CloudSyncClient.cs:112` | 重连仍固定 `Task.Delay(2500)`，无退避、无抖动 | 清单 B · 重连策略 |
+| 19 | 🟡 Minor | `CloudSyncClient.cs:14,75,106-107,270-277` | `_ws` 字段无 volatile/锁，接收循环置 null 与 `Stop()` 关闭、`SendMessageAsync` 判空后解引用存在竞态 | 清单 B · 线程安全 |
+| 20 | 🟡 Minor | `Program.cs:70-81`；`TrayApplicationContext.cs:742-755` | 同一 `agent.log` 两套写入：`Tray.Log` 有 `LogLock` + 轮转，`Program.LogException` 无锁、无轮转、无上限，并发 IOException 被吞导致崩溃日志丢失 | 清单 C · 日志 |
+| 21 | 🟡 Minor | `TrayApplicationContext.cs:641` | 卸载时 `Directory.Delete(programDataDir, recursive: true)` 仍连 `agent.log` 一并删除，事后无法排查 | 清单 B · 可观测性 |
+| 22 | 🟡 Minor | `TrayApplicationContext.cs:333,339,360-361` | `RefreshUI` 每 3 秒在 UI 线程执行 4~6 次注册表打开 + 白名单全量遍历 | 清单 C · 轮询开销 |
+| 23 | 🟡 Minor | `public/app.js:306`；`public/style.css:533-536` | 日志区每 3 秒整体重建 `innerHTML`，虽有 `max-height` 产生内滚，滚动位置仍被重置 | 清单 A · 交互 |
+| 24 | 🟡 Minor | `store.js:142` | `else if (json.adminPassword)` 为真值判断，空串密码被静默忽略 | 清单 A · 边界 |
+| 25 | 🔵 Nit | `TrayApplicationContext.cs:38,227-231` | `static _currentBanner` 在 `Close()+Dispose()` 后仍持有已释放实例引用（被 try/catch 吞掉，实际无害） | 清单 B · 资源释放 |
 
 ### 详细问题说明
 
-#### 🟠 Major-1: 看门狗签名含 `"Tor"` 等短串，误杀面过大
+#### 🟠 Major-1: 策略达 50 条后新建的策略被静默丢弃，仍返回成功
 
-- **位置**：`EduGuard.Client\EduGuard.Core\Security\ProcessWatchdog.cs:19-24`（签名库）；`:198-216`（匹配与查杀）
+- **位置**：`EduGuard.Server\src\store.js:322-327`
+- **代码片段**：
+  ```javascript
+  322:      this.policies.push(policy);
+  323:      // 限制策略数量上限，防止无限膨胀
+  324:      if (this.policies.length > 50) {
+  325:        this.policies = this.policies.slice(0, 50);
+  326:      }
+  327:      result = policy;          // 返回的仍是那个已被 slice 丢弃的对象
+  ...
+  329:    this.saveData();
+  330:    return result;
+  ```
+- **风险分析（根因与影响面）**：`slice(0, 50)` 保留的是数组**前 50 条**（最早创建的），而刚 `push` 进来的第 51 条位于末尾，正是被截掉的那一条。函数随后仍把该对象作为 `result` 返回，`server.js` 因此向前端返回成功、写入"修改/创建了策略"审计日志，并把策略对象回显到列表。教师看到的即时反馈是"保存成功"，刷新后该策略却已消失——策略内容（白名单条目）被静默丢弃且无法找回。此外上限只在新增分支生效，`loadData()` 不裁剪，磁盘上已存在的超过 50 条会原样加载，使上限语义在重启后失效。
+
+#### 🟠 Major-2: 未提权卸载时服务停止失败被吞，服务持续回写导致锁死
+
+- **位置**：`EduGuard.Client\EduGuard.Tray\TrayApplicationContext.cs:580-594`（停止服务）、`:661-675`（提示与退出）；`Worker.cs:165-177`（服务自愈）
 - **代码片段**：
   ```csharp
-  19:  private static readonly string[] BannedSignatures = new[]
-  20:  {
-  21:      "Google Chrome", "Chrome", "Mozilla Firefox", "Firefox", "Opera", "Brave",
-  22:      "360极速浏览器", "360安全浏览器", "360se", "360chrome", "搜狗", "Sogou", "QQ浏览器", "QQBrowser",
-  23:      "2345", "Tor Browser", "Tor", "Steam", "WeGame", "Epic Games", "EpicGames"
-  24:  };
+  // 卸载时停止服务
+  581:  try
+  582:  {
+  583:      Process.Start(new ProcessStartInfo
+  584:      {
+  585:          FileName = "cmd.exe",
+  586:          Arguments = "/c net stop EduGuardService & sc stop EduGuardService & sc config EduGuardService start= disabled & sc delete EduGuardService",
   ...
-  198:  foreach (var sig in BannedSignatures)
-  199:  {
-  200:      if (fileDesc.Contains(sig, StringComparison.OrdinalIgnoreCase) ||
-  201:          prodName.Contains(sig, StringComparison.OrdinalIgnoreCase) ||
-  202:          origName.Contains(sig, StringComparison.OrdinalIgnoreCase))
-  203:      { isBanned = true; break; }
-  ...
-  216:  proc.Kill();      // 无宽限、无二次确认、无路径白名单
+  589:      })?.WaitForExit(3000);
+  590:  }
+  591:  catch { }        // ← 未校验退出码，未提权时 net stop 返回"系统错误 5"被静默吞掉
+  592:
+  594:  EdgePolicyManager.ClearPolicy(out _);   // ← 返回值被丢弃
   ```
-- **风险分析（根因与影响面）**：本轮为修复"签名漏检"扩充了签名库，但匹配方式仍是**无边界子串** `Contains`（忽略大小写），且引入了 `"Tor"` 这个仅 3 字符的条目。它作为子串会命中几乎所有含 `tor` 的产品描述：`Monitor`、`Editor`、`Creator`、`Vector`、`Director`、`Sector`、`Factor`、`History`、`Author`、`Torrent`……而教学场景中，投屏工具、电子教室、课件编辑器、录屏软件、显卡控制面板的 `FileDescription`/`ProductName` 大量包含这些词。唯一排除条件是"位于 Windows 目录"（`:186-192`），`Program Files` 下的第三方教学软件一律在射程内。命中即无条件 `Kill()`，无宽限期、无干运行、无路径白名单。后果是课堂进行中教学软件被静默终止，且气泡提示会暴露被杀进程名。同为短串的 `"Opera"`（命中 `Operational`/`Cooperation`）风险次之，`"Chrome"` 命中面较可控。
+  ```csharp
+  // 服务侧自愈循环
+  169:  if (_currentPolicy != null && _currentPolicy.IsActive && _currentPolicy.UrlAllowlist != null && _currentPolicy.UrlAllowlist.Count > 0)
+  172:      if (!isEnforced)
+  175:          EdgePolicyManager.ApplyPolicy(_currentPolicy, out _);   // 每 5 秒重写阻断
+  ```
+- **风险分析（根因与影响面）**：托盘 manifest 为 `highestAvailable`，学生为标准账户时以普通权限运行，`net stop`/`sc delete` 必然因权限不足失败（系统错误 5），异常被空 `catch` 吞掉且**不校验退出码**。随后 `ClearPolicy` 的返回值被丢弃，托盘照常提示"已完全恢复"并 `Application.Exit()` 退出。此时服务进程仍在运行、内存中 `_currentPolicy` 仍为激活态，5 秒后自愈循环检测到注册表被清除，立即重新写入 `URLBlocklist=*`。结果：托盘已退出、无人自愈、注册表持续被服务重写——学生机被锁死，且本机已无托盘级恢复入口，只剩教师端下发 `policy_clear` 一条路；若教师端不可达则无解。触发前提为「服务版已部署 + 托盘未提权」。
 
-#### 🟠 Major-2: 删除启动脚本后，标准账户学生无法启动客户端
+#### 🟠 Major-3: 服务自愈循环缺"停用→清残留"分支
 
-- **位置**：`EduGuard.Client\EduGuard.Tray\app.manifest:7`；分发包内 `启动学生端.bat` 已删除
+- **位置**：`EduGuard.Client\EduGuard.Service\Worker.cs:165-192`；对照 `TrayApplicationContext.cs:339-343`
 - **代码片段**：
-  ```xml
-  7:  <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+  ```csharp
+  165:  while (!stoppingToken.IsCancellationRequested)
+  166:  {
+  167:      try
+  168:      {
+  169:          if (_currentPolicy != null && _currentPolicy.IsActive && _currentPolicy.UrlAllowlist != null && _currentPolicy.UrlAllowlist.Count > 0)
+  170:          {
+  171:              bool isEnforced = EdgePolicyManager.IsPolicyEnforced();
+  172:              if (!isEnforced)
+  175:                  EdgePolicyManager.ApplyPolicy(_currentPolicy, out _);
+  176:          }
+  177:      }                      // ← 无 else：策略停用但注册表仍阻断时不清理
   ```
-  ```
-  分发包当前内容：EduGuard.Tray.exe / config.json / 一键恢复当前电脑上网.bat / 添加开机自启.bat / 取消开机自启.bat
-  （无启动脚本）
-  ```
-- **风险分析（根因与影响面）**：`requireAdministrator` 使 exe 启动时必然触发 UAC。若学生为**本地管理员**，这是"同意"提示，双击可用；若学生为**标准账户**，UAC 会要求输入管理员凭据，学生无法提供 → **程序完全无法启动**。而被删除的 `启动学生端.bat` 原本承担了提权引导（旧版使用 `-Verb RunAs`）。当前声明「学生与教师直接双击 `EduGuard.Tray.exe` 单文件即可稳定启动」在标准账户下不成立。
-- **连带影响**：标准账户下托盘若不运行，则进程看门狗不工作、3 秒自愈不工作、教师端显示离线；若该机此前已被锁定，注册表残留需依赖应急脚本清除（该脚本可覆盖已登录账户 hive，见 Major-5）。
-
-#### 🟠 Major-5: 应急脚本只清理已加载的用户配置单元
-
-- **位置**：`一键恢复当前电脑上网.bat:64-81`；声明文案 `:93-94`
-- **代码片段**：
-  ```bat
-  64: echo [5/6] 正在跨账户清理所有已登录学生用户的策略与系统限制 (HKEY_USERS)...
-  65: for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-[0-9\-]*$"') do (
-  66:     reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f >nul 2>&1
-  ...
-  93: echo   [OK] 本机网络与 Edge 浏览器限制已完全解除！
-  94: echo   [OK] 所有学生账户策略已精确清空，可正常自由访问互联网。
-  ```
-- **风险分析（根因与影响面）**：`reg query HKU` 只能枚举**当前已加载**的用户配置单元。机房通常是多班级共用同一台机器，若受影响的学生已注销，其 `NTUSER.DAT` 未挂载，该账户 `HKCU` 下的 `URLBlocklist=*` 不会被清理，而脚本照常打印「所有学生账户策略已精确清空」。该学生下次登录时仍被全网阻断。**缓解因素**：托盘启动时若缓存为停用态会调用 `ClearPolicyDirectly` 清理（上一轮已修），因此只要托盘能启动即可自愈——而这又依赖 Major-2 的启动前提。两者叠加构成"标准账户 + 已注销 + 托盘未启动"的残留路径。
+- **风险分析（根因与影响面）**：托盘侧已实现"策略停用但注册表处于阻断态 → 调用 `ClearPolicy` 清理残留"（`TrayApplicationContext.cs:339-343`），服务版缺失对称分支。服务启动时虽有一次清理（`Worker.cs:55`），但仅在该次执行；若启动时清理失败（HKLM 权限不足），或运行期间策略由激活转为停用而注册表未被成功清除，服务此后只会在策略激活时反复重写阻断，**永远不会主动清除残留**。该机将持续处于阻断态，与教师端显示的"自由上网模式"相反。
 
 ### 待确认项
 
-1. **【连续五轮未决 · 最高优先级】分发包 exe 自足性**：`publish\standalone\EduGuardTray` 仍产出 `D3DCompiler_47_cor3.dll`、`PenImc_cor3.dll`、`PresentationNative_cor3.dll`、`vcruntime140_cor3.dll`、`wpfgfx_cor3.dll` 五个原生 dll，而分发包只有 exe。README 已删除"dll 必须同目录分发"的描述（倾向"exe 自足"），但**从未实测**。请在干净学生机上直接运行 `EduGuard.Tray.exe` 确认——这是唯一可能造成全机房级故障的未决项。
-2. **机房账号权限模型（连续两轮未答）**：学生机是本地管理员还是标准账户？这同时决定 Major-2（能否双击启动）与 Major-5（残留是否需人工处理）的实际影响，也是判断能否部署的前提。
-3. **`AbortSignal.timeout` 的目标浏览器版本**：教师机 Edge/Chrome 若低于 103，该 API 抛 TypeError 被 `catch` 吞掉，控制台将**永久显示红标"服务连接中断"**（假离线）。请确认教师机浏览器版本。
-4. **`store.json` 损坏恢复策略**（关联 Major-4）：当前损坏即静默回退默认且被覆盖。建议实测一次"写入中途强杀"场景，确认教师自定义策略是否真的不可恢复。
-5. **看门狗误杀实测**（关联 Major-1）：在装有一款含 `Monitor`/`Editor` 字样的教学或投屏软件的机器上启用策略，确认是否被误杀。这是本轮最可能在课堂上立刻暴露的问题。
-6. **服务版是否实际部署**：若部署，`Worker.cs:146-149` 的广播仅写日志（服务无 UI，学生看不到通知），且 `StopAsync` 无条件解控（fail-open），需确认可接受。
+1. **【审查覆盖缺口】`.bat` 文件本轮未改动，沿用排除约定**，清单 B 中"应急恢复通道必须能独立运行、注册表路径与客户端锁定逻辑匹配"这一项**连续两轮无法验证**。分发包 `一键恢复当前电脑上网.bat`(6564 B) 与 `彻底卸载学生端.bat`(8266 B) 需在非教学机上单独确认其清理范围是否覆盖 `EdgePolicyManager` 写入的 3 个子键 + 10 个值。
+2. **分发包 exe 实跑验证**（Major-4 已按 README 规则闭环，但尚无运行实证）：本轮启用 `EnableCompressionInSingleFile`，exe 由 153MB 压缩至 71MB，首次启动需自解压到 `%TEMP%\.net\...`。请在干净学生机上确认启动耗时可接受，并检查 TEMP 被清理或杀软拦截时是否会启动失败——若失败，已生效的阻断策略将失去本地恢复入口。
+3. **`config.json` 使用公网 IP 的部署形态**：当前为 `ws://101.37.174.248:3000/ws/client`，与 README 的局域网描述不一致。需确认这是有意的云端集中部署还是配置残留；后者会导致局域网内学生端全部离线、无任何管控。
+4. **机房计算机名是否唯一**（关联 Major-6）：广播已改为直达所有 socket，漏发解控风险已消除；若命名唯一，剩余的计数失真问题可降级处理。
+5. **Windows 服务版是否实际部署**（关联 Major-2/3/4）：未部署时这三项不会触发；若部署，未提权卸载后的锁死链需优先处理。
+6. **看门狗误杀实测**（关联 Major-5）：抽查机房实际教学软件的版本信息是否含 `Chrome`/`Chromium`/`Firefox` 子串，以确认误杀是否真实发生。
+7. **`data/store.json` 是否应移出版本控制**（关联上一轮 Major-10）：`.gitignore` 仍无 `data/` 条目，该文件含明文 adminPassword 且会被提交。

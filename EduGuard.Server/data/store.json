@@ -102,43 +102,17 @@
       "disableNewProfile": true,
       "disableDnsOverHttps": true,
       "updatedAt": "2026-08-31T00:49:23.297Z"
-    },
-    {
-      "name": "1",
-      "description": "",
-      "urlAllowlist": [
-        "smartedu.cn",
-        "icourse163.org",
-        "alicdn.com",
-        "bdstatic.com"
-      ],
-      "processBlacklist": [
-        "chrome",
-        "firefox",
-        "opera",
-        "brave",
-        "360chrome",
-        "360se",
-        "sogouexplorer",
-        "qqbrowser",
-        "2345explorer",
-        "steam",
-        "epicgameslauncher",
-        "wegame"
-      ],
-      "disableDevTools": true,
-      "disableInPrivate": true,
-      "disableExtensions": true,
-      "disableNewProfile": true,
-      "disableDnsOverHttps": true,
-      "disableTaskManager": true,
-      "disableRegedit": true,
-      "isActive": true,
-      "updatedAt": "2026-08-31T00:51:19.757Z",
-      "id": "pol_1788137479757"
     }
   ],
   "activePolicyId": null,
   "isGlobalEnforced": false,
-  "adminPassword": "123"
+  "adminPassword": "123",
+  "users": [
+    {
+      "username": "admin",
+      "password": "123",
+      "name": "admin",
+      "createdAt": "2026-08-31T09:28:49.711Z"
+    }
+  ]
 }

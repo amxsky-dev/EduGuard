@@ -11,6 +11,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- 以下为发布期属性，仅 dotnet publish 时生效；写死 RID 与 SelfContained 会让 dotnet build/run
+         也强制 self-contained win-x64，产物巨大且无法在 ARM/x86 上调试，故改为由发布命令行
+         (README) 传入 -r win-x64 与 self-contained 标志 -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
 </Project>

@@ -445,6 +445,10 @@ body {
 .device-name {
   font-weight: 700;
   font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
 }
 
 .device-status-dot {
@@ -459,7 +463,29 @@ body {
 .device-meta {
   font-size: 12px;
   color: var(--text-muted);
-  line-height: 1.6;
+}
+
+.device-footer {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Logs */
+.logs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.log-entry {
+  font-size: 12px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--primary);
+  overflow-wrap: break-word;
+  word-break: break-all;
 }
 
 /* Right Column: Security Checklist */
@@ -859,3 +885,340 @@ body {
   border-radius: 4px;
   font-weight: 600;
 }
+
+/* User Management Modal Styles */
+.users-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.user-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  transition: all 0.2s ease;
+}
+
+.user-item-row:hover {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-sm);
+}
+
+.user-info-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-name-text {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.user-username-badge {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: monospace;
+  background: #e2e8f0;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.user-tag-admin {
+  background: #e0e7ff;
+  color: #3730a3;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.user-tag-teacher {
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+
+.user-row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* 响应式基础容器类 */
+.broadcast-input-row {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.broadcast-input-row input {
+  flex: 1;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  outline: none;
+  background: #ffffff;
+}
+
+.broadcast-input-row input:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+}
+
+.broadcast-power-row {
+  display: flex;
+  gap: 12px;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* ===================================================
+   全面移动端与触摸屏自适应 (Mobile & Tablet Responsive)
+   =================================================== */
+
+@media (max-width: 1024px) {
+  .app-container {
+    padding: 16px;
+  }
+  .main-content {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-container {
+    padding: 10px;
+  }
+
+  /* 顶部导航自适应 */
+  .app-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px 16px;
+    margin-bottom: 14px;
+  }
+
+  .brand {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-icon {
+    width: 42px;
+    height: 42px;
+    font-size: 24px;
+  }
+
+  .brand h1 {
+    font-size: 17px;
+  }
+
+  .header-status {
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .status-badge, .device-counter, .btn-logout, .author-badge {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+
+  /* 头部大横幅与控制操作自适应 */
+  .hero-control-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    padding: 18px 16px;
+    margin-bottom: 14px;
+  }
+
+  .hero-info h2 {
+    font-size: 18px;
+  }
+
+  .hero-info p {
+    font-size: 13px;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .hero-actions .btn {
+    width: 100%;
+    padding: 12px;
+    font-size: 14px;
+    justify-content: center;
+  }
+
+  /* 卡片与网格自适应 */
+  .section-card {
+    padding: 16px 14px;
+    margin-bottom: 14px;
+    border-radius: var(--radius-md);
+  }
+
+  .section-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  /* 广播与电源控制自适应 */
+  .broadcast-input-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .broadcast-input-row .btn {
+    width: 100%;
+    padding: 11px;
+  }
+
+  .broadcast-power-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .broadcast-power-row .btn {
+    width: 100%;
+    padding: 10px 6px;
+    font-size: 13px;
+    justify-content: center;
+  }
+
+  /* 策略卡片自适应 */
+  .policy-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .policy-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .policy-actions .btn-primary {
+    width: 100%;
+    padding: 11px;
+  }
+
+  .policy-action-btns {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .policy-action-btns .btn {
+    justify-content: center;
+  }
+
+  /* 学生电脑监控卡片小屏幕自适应 */
+  .device-grid {
+    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+    gap: 8px;
+  }
+
+  .device-card {
+    padding: 10px;
+  }
+
+  .device-name {
+    font-size: 13px;
+  }
+
+  /* 弹窗自适应 */
+  .modal-overlay {
+    padding: 12px;
+  }
+
+  .modal-card {
+    width: 100%;
+    max-width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 20px 16px;
+    border-radius: var(--radius-md);
+    margin: auto;
+  }
+
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .checkbox-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .modal-footer {
+    flex-direction: column-reverse;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .modal-footer .btn {
+    width: 100%;
+    padding: 11px;
+  }
+
+  /* 登录遮罩小屏幕自适应 */
+  .login-card {
+    width: 100%;
+    max-width: 360px;
+    padding: 28px 20px;
+    margin: 16px;
+  }
+
+  .login-brand h2 {
+    font-size: 19px;
+  }
+
+  /* 用户管理行小屏幕适配 */
+  .user-item-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .user-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+

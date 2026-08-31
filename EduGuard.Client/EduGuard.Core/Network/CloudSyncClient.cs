@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -11,11 +12,47 @@ namespace EduGuard.Core.Network
     public class CloudSyncClient : IDisposable
     {
         private string _serverWsUrl;
-        private ClientWebSocket? _ws;
+        // volatile：_ws 由连接循环线程赋值/置空，心跳线程与 UI 线程都会读取（IsConnected / Stop），
+        // 需要保证跨线程可见性，避免读到半更新的引用
+        private volatile ClientWebSocket? _ws;
         private CancellationTokenSource? _cts;
         private Task? _receiveLoopTask;
         private Task? _heartbeatLoopTask;
         private readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
+
+        // 重连退避：教师端长时间不可达时避免固定 2.5 秒空转重试，指数退避到上限后保持
+        private int _reconnectDelayMs = 2500;
+        private const int InitialReconnectDelayMs = 2500;
+        private const int MaxReconnectDelayMs = 30000;
+
+        // 持久设备标识：机房克隆镜像的计算机名经常重复，直接用机器名做 machineId 会导致
+        // 教师端设备记录互相覆盖（后注册者顶掉前者，在线台数少算、状态互相干扰）。
+        // 改用首次运行时生成并保存在 ProgramData 的 GUID；机器名仍通过 hostname 上报，仅用于显示。
+        private static readonly string DeviceId = LoadOrCreateDeviceId();
+
+        private static string LoadOrCreateDeviceId()
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EduGuard");
+                var path = Path.Combine(dir, "device_id.txt");
+                if (File.Exists(path))
+                {
+                    var existing = File.ReadAllText(path).Trim();
+                    if (existing.Length == 32 && Guid.TryParse(existing, out _)) return existing;
+                }
+                Directory.CreateDirectory(dir);
+                var id = Guid.NewGuid().ToString("N");
+                File.WriteAllText(path, id);
+                return id;
+            }
+            catch
+            {
+                // ProgramData 不可写（标准用户首次运行等）时退化为进程内固定 ID：
+                // 至少保证本次会话内 register 与 heartbeat 上报同一标识，不会自我覆盖
+                return Guid.NewGuid().ToString("N");
+            }
+        }
 
         public bool IsConnected => _ws != null && _ws.State == WebSocketState.Open;
         public string ServerWsUrl => _serverWsUrl;
@@ -80,6 +117,9 @@ namespace EduGuard.Core.Network
 
                     await _ws.ConnectAsync(new Uri(_serverWsUrl), connectCts.Token);
 
+                    // 连接成功：复位重连退避
+                    _reconnectDelayMs = InitialReconnectDelayMs;
+
                     LogMessage?.Invoke("已成功建立与教师端的 WebSocket 实时长连接！");
                     Connected?.Invoke();
 
@@ -109,7 +149,10 @@ namespace EduGuard.Core.Network
 
                 try
                 {
-                    await Task.Delay(2500, ct);
+                    // 指数退避（含首次 2.5 秒），教师端持续不可达时最多拉长到 30 秒一档
+                    var delay = _reconnectDelayMs;
+                    _reconnectDelayMs = Math.Min(_reconnectDelayMs * 2, MaxReconnectDelayMs);
+                    await Task.Delay(delay, ct);
                 }
                 catch (TaskCanceledException)
                 {
@@ -122,7 +165,7 @@ namespace EduGuard.Core.Network
         {
             var device = new DeviceStatus
             {
-                MachineId = Environment.MachineName,
+                MachineId = DeviceId,
                 Hostname = Environment.MachineName,
                 IpAddress = GetLocalIpAddress(),
                 OsVersion = Environment.OSVersion.ToString(),
@@ -150,7 +193,7 @@ namespace EduGuard.Core.Network
                         Type = "heartbeat",
                         Payload = new
                         {
-                            machineId = Environment.MachineName,
+                            machineId = DeviceId,
                             isPolicyEnforced = Policy.EdgePolicyManager.IsPolicyEnforced(),
                             timestamp = DateTime.UtcNow
                         }
@@ -158,8 +201,13 @@ namespace EduGuard.Core.Network
                     await SendMessageAsync(msg, ct);
                     await Task.Delay(10000, ct);
                 }
-                catch
+                catch (OperationCanceledException)
                 {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    LogMessage?.Invoke($"心跳发送异常: {ex.Message}");
                     break;
                 }
             }
@@ -177,10 +225,13 @@ namespace EduGuard.Core.Network
                 bool oversized = false;
                 do
                 {
-                    result = await _ws!.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                    var ws = _ws;
+                    if (ws == null || ws.State != WebSocketState.Open) return;
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
                         LogMessage?.Invoke("教师端主动关闭了连接。");
+                        Disconnected?.Invoke();
                         return;
                     }
                     if (!oversized)
@@ -192,8 +243,6 @@ namespace EduGuard.Core.Network
                             LogMessage?.Invoke($"接收到的消息超过 {MaxMessageBytes / 1024 / 1024}MB 上限，已丢弃以防内存溢出。");
                         }
                     }
-                    // 超限时仍需读到本条消息的 EndOfMessage，把剩余分片排空：
-                    // 否则残留分片会被当作下一条消息的开头，导致后续消息持续解析失败。
                 } while (!result.EndOfMessage);
 
                 if (!oversized && ms.Length > 0)
@@ -236,9 +285,9 @@ namespace EduGuard.Core.Network
                         RemoteCommandReceived?.Invoke(cmd);
                     }
                 }
-                else if (type == "broadcast_notice" && root.TryGetProperty("message", out var msgElem))
+                else if (type == "broadcast_notice" && root.TryGetProperty("message", out var noticeElem))
                 {
-                    var notice = msgElem.GetString();
+                    var notice = noticeElem.GetString();
                     if (!string.IsNullOrEmpty(notice))
                     {
                         BroadcastNoticeReceived?.Invoke(notice);
@@ -255,19 +304,20 @@ namespace EduGuard.Core.Network
             }
             catch (Exception ex)
             {
-                LogMessage?.Invoke($"解析教师端指令异常: {ex.Message}");
+                LogMessage?.Invoke($"解析消息失败: {ex.Message}");
             }
         }
 
         public async Task SendMessageAsync(WsMessage message, CancellationToken ct = default)
         {
-            if (!IsConnected) return;
+            var ws = _ws;
+            if (ws == null || ws.State != WebSocketState.Open) return;
 
             try
             {
                 var json = JsonSerializer.Serialize(message, _jsonOptions);
                 var bytes = Encoding.UTF8.GetBytes(json);
-                await _ws!.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+                await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
             }
             catch (Exception ex)
             {

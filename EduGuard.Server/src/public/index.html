@@ -2,7 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>EduGuard 上网管控与学习专线管理系统</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -51,8 +54,8 @@
         <button class="btn btn-primary" id="btn-create-policy">
           <span class="btn-icon">➕</span> 新建白名单策略
         </button>
-        <button class="btn btn-outline" id="btn-open-password-modal" style="background: white; border-color: #cbd5e1; color: #334155;">
-          <span class="btn-icon">🔑</span> 设置管理员密码
+        <button class="btn btn-outline" id="btn-open-users-modal" style="background: white; border-color: #cbd5e1; color: #334155;">
+          <span class="btn-icon">👥</span> 教师账号管理
         </button>
       </div>
     </section>
@@ -89,11 +92,11 @@
             <h3>📢 课堂广播与远程机房控制</h3>
             <span class="section-hint">向全机房学生电脑推送通知或批量执行电源操作</span>
           </div>
-          <div style="display: flex; gap: 10px; margin-bottom: 14px;">
-            <input type="text" id="input-broadcast-msg" placeholder="输入要在全机房电脑弹出的通知内容（例如：离下课还有10分钟，请大家保存作业）" style="flex: 1; padding: 10px 14px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px;">
+          <div class="broadcast-input-row">
+            <input type="text" id="input-broadcast-msg" placeholder="输入要在全机房电脑弹出的通知内容（例如：离下课还有10分钟，请保存作业）">
             <button class="btn btn-primary" id="btn-send-broadcast">发送广播通知</button>
           </div>
-          <div style="display: flex; gap: 12px;">
+          <div class="broadcast-power-row">
             <button class="btn btn-outline" id="btn-remote-reboot" style="color: #ea580c; border-color: #fdba74;">全机房统一重启</button>
             <button class="btn btn-outline" id="btn-remote-shutdown" style="color: #dc2626; border-color: #fca5a5;">全机房统一关机</button>
           </div>
@@ -229,26 +232,46 @@
     </div>
   </div>
 
-  <!-- 管理员密码设置弹窗 -->
-  <div class="modal-overlay" id="password-modal" style="display: none;">
-    <div class="modal-card" style="max-width: 480px;">
+  <!-- 教师团队与账号管理弹窗 -->
+  <div class="modal-overlay" id="users-modal" style="display: none;">
+    <div class="modal-card" style="max-width: 560px;">
       <div class="modal-header">
-        <h3>🔑 设置学生端管理员密码</h3>
-        <button class="btn-close" id="btn-close-password-modal">✕</button>
+        <h3>👥 教师团队与账号管理</h3>
+        <button class="btn-close" id="btn-close-users-modal">✕</button>
       </div>
-      <form id="password-form">
-        <div class="form-group">
-          <label for="input-admin-password">
-            学生端解锁与退出密码 <span class="required">*</span>
-            <small class="tip">用于教师在学生端托盘进行密码临时解控或安全退出程序，修改后自动推送全机房</small>
-          </label>
-          <input type="text" id="input-admin-password" placeholder="例如：admin" required style="font-family: monospace; font-size: 16px; letter-spacing: 1px;">
+
+      <!-- 现有账号列表 -->
+      <div style="margin-bottom: 20px;">
+        <div style="font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 8px;">已开通教师账号列表</div>
+        <div id="users-list-container" class="users-list-container">
+          <!-- 动态渲染账号列表 -->
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" id="btn-cancel-password-modal">取消</button>
-          <button type="submit" class="btn btn-primary">保存并同步全机房</button>
-        </div>
-      </form>
+      </div>
+
+      <!-- 添加/修改账号表单 -->
+      <div style="border-top: 1px dashed #e2e8f0; padding-top: 18px;">
+        <div style="font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 12px;" id="user-form-title">➕ 开通 / 修改教师账号</div>
+        <form id="user-form">
+          <div class="form-grid-2">
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="input-user-username">登录账号 <span class="required">*</span></label>
+              <input type="text" id="input-user-username" placeholder="如：teacher1" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="input-user-name">教师姓名 / 备注</label>
+              <input type="text" id="input-user-name" placeholder="如：张老师 (信息课)">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="input-user-password">登录密码 <span class="required">*</span></label>
+            <input type="text" id="input-user-password" placeholder="设置登录密码（admin 密码修改会自动同步全机房学生端）" required style="font-family: monospace;">
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px;">
+            <button type="button" class="btn btn-secondary" id="btn-cancel-users-modal">关闭</button>
+            <button type="submit" class="btn btn-primary">保存账号</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 

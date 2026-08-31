@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（Express + WebSocket）、.NET 8 学生端（WinForms / Windows 服务）、脚本与分发包。威胁模型为小学生（技术能力有限），安全与加密从简审查，重点为稳定性与可恢复性。子代理只读扫描，主代理分级复核并输出结构化 Markdown 报告。全程只审不改、不提供修复建议，修改由用户自行完成。
+description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（Express + WebSocket）与 .NET 8 学生端（WinForms / Windows 服务）源码。威胁模型为小学生（技术能力有限），安全与加密从简审查，重点为稳定性与可恢复性。子代理只读扫描，主代理分级复核并输出结构化 Markdown 报告。全程只审不改、不提供修复建议，修改由用户自行完成。
 ---
 
 ## 威胁模型
@@ -26,17 +26,15 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
 
 ### 输入来源
 
-- 默认通过 `git diff` / `git status` 获取工作区变更；**注意：本仓库可能尚无提交历史**，此时 `git diff` 为空，回退为列出全部源码文件做全量审查（仍按分区派发）；
+- 默认通过 `git diff` / `git status` 获取工作区变更；
 - 用户明确指定文件、目录或 PR 时，以用户指定为准；
 - 技术基线：教师端 Node.js ≥ 18（Express 4 + ws + cors）、学生端 .NET 8（net8.0-windows，WinForms），审查前从 `package.json` 与各 `.csproj` 确认，影响 API 可用性与兼容性判断。
 
 ### 佐证数据源（结论必须可溯源）
 
-- 项目说明（权威源）：仓库根目录 `README.md`——部署流程、目录结构、编译与分发命令均以此为准
 - 客户端工程：`EduGuard.sln`、`EduGuard.Client/**/*.csproj`
 - 服务端：`EduGuard.Server/package.json`（依赖与脚本）
-- 分发包：`学生端分发包_云管托盘版/config.json` 与其内 `*.bat` 脚本
-- 根目录脚本：`build_client.bat`、`start_server.bat`
+- 分发包：`学生端分发包_云管托盘版/config.json` 
 
 ## 双层审查流程
 
@@ -46,10 +44,10 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
 2. 按类型分区（命名与下方"专项审查清单 A/B/C"解耦，避免混淆）：
    - **Server 区**：`EduGuard.Server/src/**`（含 `public/`）、`EduGuard.Server/package.json`
    - **Client 区**：`EduGuard.Client/**/*.cs`、`*.csproj`、`EduGuard.sln`
-   - **脚本/分发区**：根目录 `*.bat`、`*.reg`、`学生端分发包_云管托盘版/**`（`config.json`、`*.bat`）
-   - 一律排除：`publish/`、`**/bin/`、`**/obj/`、`node_modules/`、分发包内 `*.exe` / `*.dll` / `*.pdb`
+   - 一律排除：`**/*.bat`（根目录与分发包内）、`EduGuard.Server/data/`（运行时状态）、`学生端分发包/`、`publish/`、`**/bin/`、`**/obj/`、`node_modules/`
+   - 注：`.bat` 脚本与分发包**不在审查范围内**；分发包 `config.json` 仅作佐证数据源
 3. 任务派发：
-   - 一律按 Server区/Client区/脚本·分发区 各派一个只读子代理并行审查，不按变更规模跳过 Phase 2；
+   - 一律按 Server区/Client区 各派一个只读子代理并行审查，不按变更规模跳过 Phase 2；
    - 仅当当前工具环境不支持子代理时，才回退到主代理直接审查（见 Phase 3 回退条款）。
 
 ### Phase 2 · 实施审查（子代理，只读）
@@ -61,7 +59,7 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
 
 【审查范围】
 仅审查以下变更：{文件清单 + diff 内容；仓库无提交历史时为全量源码清单}
-排除：publish/、**/bin/、**/obj/、node_modules/、学生端分发包内 exe/dll/pdb
+排除：**/*.bat、EduGuard.Server/data/、学生端分发包/、publish/、**/bin/、**/obj/、node_modules/
 
 【适用检查项】
 {从"专项审查清单"A/B/C 中摘取与本分区对应的全部条目；
@@ -89,7 +87,7 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
    - Minor / Nit：抽查核实。
 2. 复核不通过的发现：降级为"待确认"或直接剔除，**禁止未经核实写入报告**。
 3. 合并去重、统一措辞、校正严重度；重点核对两端协议字段一致性（`register` / `heartbeat` / `policy_push` / `update_admin_password` 等消息类型的字段名与结构）。
-4. 若变更包含脚本/分发包 → 执行"脚本/分发区专项"检查，结果写入报告对应小节。
+4. 若变更包含分发包 `config.json` → 由主代理直接核对 `serverWsUrl` 与服务端路由匹配（单行文件，不派子代理）；`.bat` 脚本一律不在审查范围内。
 5. 按输出模板定稿；即使零发现也必须输出报告，并在"总体评价"注明"未发现问题"，问题列表为空。
 6. 将定稿报告覆盖式写入 `d:\Projects\new\draft.md`（有内容则先删再写），不再输出到对话中。
 
@@ -114,13 +112,12 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
 > 本分区第一优先级是**可恢复性**：学生电脑无论如何都不能被永久锁死。
 
 - 【最高优先级】策略应用与还原：修改系统代理 / Edge 策略（注册表）前保存原值，断线、退出、崩溃、解控时**必须完整还原**；任何异常路径（断网、崩溃、进程被结束）都不得残留锁定状态，否则学生无法恢复上网；
-- 【最高优先级】应急恢复通道：`一键恢复当前电脑上网.bat`（分发包）必须能独立于客户端运行，注册表路径与客户端锁定逻辑完全匹配——客户端调整锁定键后，恢复脚本必须同步更新；
 - WebSocket 客户端（`CloudSyncClient`）：断线自动重连与退避、心跳保活、Dispose/Close 生命周期完整、事件回调线程安全（ws 事件在非 UI 线程触发）；
 - `ProcessWatchdog` / `EduGuard.Service`：Timer 与看门狗生命周期、服务启停与策略状态一致、无静默吞异常（空 catch）导致状态失真；
 - WinForms / 托盘：跨线程控件访问经 `Invoke` / `BeginInvoke` 编组；`NotifyIcon` 与窗体资源释放；UI 线程无阻塞 I/O；
 - async/await 正确性：无不当 `async void`（事件处理器除外）、未观察的 Task 异常、`ConfigureAwait` 使用一致；
 - 事件/委托订阅均有对应注销；访问可能已释放的对象前有 null / IsDisposed 判断；
-- TargetFramework 为 `net8.0-windows`；csproj 引用规范，无硬编码绝对路径（发布/拷贝路径只允许出现在 README 与 `build_client.bat`）。
+- TargetFramework 为 `net8.0-windows`；csproj 引用规范，无硬编码绝对路径（发布/拷贝路径只允许出现在 README）。
 
 ### C. 资源与性能通用
 
@@ -140,7 +137,6 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
 ### 安全与加密（从简）
 
 > 使用者是小学生、威胁模型极低：**不做鉴权、加密、渗透级审查**，不将"明文存储/传输""无鉴权""策略可被绕过"等记为问题。仅保留两条兜底：
->
 > - 变更不得引入危险操作（误删文件、误写影响系统上网的注册表键等）；
 > - 学生始终存在可用的恢复途径（应急脚本 / 解控入口）。
 
@@ -154,65 +150,4 @@ description: 对 EduGuard 代码变更进行双层审查：Node.js 教师端（E
 
 ### 规范与风格
 
-Node.js 社区规范 / C# 命名约定；缩进、空格、换行一致性；`.bat` 脚本编码与中文路径处理（PowerShell/cmd 兼容、`chcp 65001`）；提交信息是否规范。
-
-## 脚本/分发区专项（A/B/C 之外的独立小节）
-
-- `一键恢复当前电脑上网.bat` / `*.reg`：**学生的救命通道**——必须双击即可独立运行（不依赖客户端进程），写入/删除的注册表路径与客户端锁定逻辑完全匹配，客户端调整锁定键后必须同步更新；
-- `启动学生端.bat` / `添加开机自启.bat` 等面向小学生的脚本：路径正确、双击即可用、有最基本的成功/失败提示；
-- `build_client.bat` / `start_server.bat`：路径与 README 完全一致；编译失败时不得继续拷贝（有错误处理）；端口、防火墙说明与 README 一致；
-- 分发包 `config.json`：`serverWsUrl` 格式正确（`ws://IP:3000/ws/client`），与服务端路由匹配；
-- 分发包内文件与最新构建产物对应，无过期 exe / 配置残留。
-
-## 严重度定义
-
-| 级别 | 说明 |
-|------|------|
-| 🔴 Critical | 学生电脑被锁死且无法自行恢复上网、学生端崩溃无法运行、策略下发全面失效 |
-| 🟠 Major | 断线/崩溃后锁定状态残留或代理未还原、连接不稳定、功能缺陷、明显性能问题、高概率运行时 Bug |
-| 🟡 Minor | 小错误、可读性问题、轻微性能影响 |
-| 🔵 Nit | 风格建议、可选优化、个人偏好 |
-
-## 输出报告模板
-
-每次审查必须输出以下完整 Markdown 报告，注意所有代码围栏闭合，报告语言为中文：
-
-````markdown
-## 代码审查报告
-
-> 审查模式：{双层审查（子代理扫描 + 主代理终审） | 单代理直审（无子代理环境回退）}　　复核策略：{分级复核}
-
-### 总体评价
-[不超过 150 字：整体质量、核心风险、能否交付]
-
-### 脚本与分发一致性（仅当变更含 *.bat / *.reg / 分发包时保留本节，否则整节删除）
-
-| 检查项 | 结果 |
-|--------|------|
-| 应急恢复脚本可独立运行且与客户端锁定逻辑匹配 | 通过 / 未通过（注明文件）|
-| 脚本路径与 README 一致 | … |
-| 编译失败有错误处理，不会误拷贝 | … |
-| config.json 格式与服务端路由匹配 | … |
-| 分发包内无过期产物残留 | … |
-
-### 问题列表
-
-| 编号 | 严重度 | 位置 | 问题描述 | 规范依据 |
-|------|--------|------|----------|----------|
-| 1 | 🔴 Critical | `EduGuard.Client/EduGuard.Core/Policy/EdgePolicyManager.cs:120` | 断线/异常退出路径未还原系统代理与 Edge 策略，学生重启后仍无法上网 | 清单 B · 可恢复性 |
-| 2 | 🟠 Major | `EduGuard.Client/EduGuard.Tray/TrayApplicationContext.cs:88` | WebSocket 回调线程直接更新 WinForms 控件，未经 Invoke 编组，高概率跨线程异常 | 清单 B · WinForms 线程 |
-
-### 详细问题说明
-
-#### 🔴 Critical-1: {问题标题}
-- **位置**：`文件:行号`
-- **代码片段**（按被审文件语言标注围栏，如 `javascript` / `csharp` / `json` / `bat`）：
-  ```javascript
-  // 现状代码摘录（≤10 行）
-  ```
-- **风险分析（根因与影响面）**：[为什么是问题、触发条件、影响范围]
-
-### 待确认项
-[子代理提出但未能核实的疑点，注明还需要的补充信息]
-
-````
+Node.js 社区规范 / C# 命名约定；缩进、空格、换行一致性；提交信息是否规范。

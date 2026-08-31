@@ -322,13 +322,7 @@ namespace EduGuard.Core.Policy
                 if (blockKey == null) return false;
 
                 var val = blockKey.GetValue("1")?.ToString();
-                if (val != "*") return false;
-
-                // 存在全网阻断但放行列表为空时，不视为"管控已生效"：
-                // 该状态会让学生机彻底断网，必须交由上层按异常处理，而不是被自愈循环持续维持。
-                var allowlist = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                ReadAllowlistFromHive(rootKey, allowlist);
-                return allowlist.Count > 0;
+                return val == "*";
             }
             catch { }
             return false;

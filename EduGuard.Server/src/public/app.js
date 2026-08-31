@@ -529,54 +529,156 @@ document.getElementById('btn-remote-shutdown').addEventListener('click', async (
   }
 });
 
-// 6. 管理员密码设置弹窗逻辑
-const passwordModal = document.getElementById('password-modal');
-const passwordForm = document.getElementById('password-form');
-const inputAdminPassword = document.getElementById('input-admin-password');
+// 6. 教师账号与权限管理弹窗逻辑
+const usersModal = document.getElementById('users-modal');
+const usersListContainer = document.getElementById('users-list-container');
+const userForm = document.getElementById('user-form');
+const inputUserUsername = document.getElementById('input-user-username');
+const inputUserName = document.getElementById('input-user-name');
+const inputUserPassword = document.getElementById('input-user-password');
+const userFormTitle = document.getElementById('user-form-title');
 
-document.getElementById('btn-open-password-modal').addEventListener('click', async () => {
+async function fetchUsers() {
   try {
-    const res = await requestJson('/api/settings/password', 'GET');
+    const res = await requestJson('/api/users', 'GET');
     if (res.ok) {
-      const data = await res.json();
-      inputAdminPassword.value = data.adminPassword || 'admin';
-      passwordModal.style.display = 'flex';
+      const users = await res.json();
+      renderUsers(users);
     }
-  } catch {
-    inputAdminPassword.value = 'admin';
-    passwordModal.style.display = 'flex';
+  } catch (err) {
+    console.error('获取教师账号列表失败:', err);
   }
-});
+}
 
-document.getElementById('btn-close-password-modal').addEventListener('click', () => {
-  passwordModal.style.display = 'none';
-});
-
-document.getElementById('btn-cancel-password-modal').addEventListener('click', () => {
-  passwordModal.style.display = 'none';
-});
-
-passwordForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const pwd = inputAdminPassword.value.trim();
-  if (!pwd) {
-    showToast('请输入管理员密码', true);
+function renderUsers(users) {
+  if (!usersListContainer) return;
+  usersListContainer.innerHTML = '';
+  if (!Array.isArray(users) || users.length === 0) {
+    usersListContainer.innerHTML = '<div style="color: #94a3b8; font-size: 13px; text-align: center; padding: 12px;">暂无账号数据</div>';
     return;
   }
 
+  users.forEach(u => {
+    const row = document.createElement('div');
+    row.className = 'user-item-row';
+    const isAdmin = (u.username || '').toLowerCase() === 'admin';
+
+    const infoMain = document.createElement('div');
+    infoMain.className = 'user-info-main';
+    infoMain.innerHTML = `
+      <span class="user-name-text">👤 ${escapeHtml(u.name || u.username)}</span>
+      <span class="user-username-badge">${escapeHtml(u.username)}</span>
+      <span class="${isAdmin ? 'user-tag-admin' : 'user-tag-teacher'}">${isAdmin ? '🛡️ 主管理员' : '任课教师'}</span>
+    `;
+
+    const actions = document.createElement('div');
+    actions.className = 'user-row-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.className = 'btn btn-outline-sm';
+    editBtn.style.fontSize = '11px';
+    editBtn.textContent = '修改密码';
+    editBtn.onclick = () => window.editUser(u.username, u.name || '');
+    actions.appendChild(editBtn);
+
+    if (!isAdmin) {
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn btn-outline-sm';
+      delBtn.style.color = '#ef4444';
+      delBtn.style.fontSize = '11px';
+      delBtn.textContent = '🗑️ 删除';
+      delBtn.onclick = () => window.deleteUser(u.username);
+      actions.appendChild(delBtn);
+    }
+
+    row.appendChild(infoMain);
+    row.appendChild(actions);
+    usersListContainer.appendChild(row);
+  });
+}
+
+window.editUser = function(username, name) {
+  if (inputUserUsername) {
+    inputUserUsername.value = username;
+    inputUserUsername.readOnly = true;
+  }
+  if (inputUserName) inputUserName.value = name;
+  if (inputUserPassword) {
+    inputUserPassword.value = '';
+    inputUserPassword.focus();
+  }
+  if (userFormTitle) userFormTitle.textContent = `🔑 修改账号【${username}】密码`;
+};
+
+window.deleteUser = async function(username) {
+  if (!confirm(`确定要删除教师账号【${username}】吗？`)) return;
   try {
-    const res = await requestJson('/api/settings/password', 'POST', { adminPassword: pwd });
+    const res = await requestJson(`/api/users/${encodeURIComponent(username)}`, 'DELETE');
     const data = await res.json();
     if (res.ok) {
-      showToast(`管理员密码已更新，并已同步至 ${data.deliveredCount} 台在线学生机！`);
-      passwordModal.style.display = 'none';
+      showToast(`已删除教师账号: ${username}`);
+      renderUsers(data.users || []);
     } else {
-      showToast(data.error || '保存密码失败', true);
+      showToast(data.error || '删除失败', true);
     }
   } catch (err) {
-    showToast('保存密码失败: ' + err.message, true);
+    showToast('删除账号失败: ' + err.message, true);
   }
+};
+
+const btnOpenUsersModal = document.getElementById('btn-open-users-modal');
+if (btnOpenUsersModal) {
+  btnOpenUsersModal.addEventListener('click', async () => {
+    if (userForm) userForm.reset();
+    if (inputUserUsername) inputUserUsername.readOnly = false;
+    if (userFormTitle) userFormTitle.textContent = '➕ 开通 / 修改教师账号';
+    await fetchUsers();
+    if (usersModal) usersModal.style.display = 'flex';
+  });
+}
+
+document.getElementById('btn-close-users-modal')?.addEventListener('click', () => {
+  if (usersModal) usersModal.style.display = 'none';
 });
+
+document.getElementById('btn-cancel-users-modal')?.addEventListener('click', () => {
+  if (usersModal) usersModal.style.display = 'none';
+});
+
+if (userForm) {
+  userForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = inputUserUsername.value.trim();
+    const name = inputUserName.value.trim();
+    const password = inputUserPassword.value.trim();
+
+    if (!username || !password) {
+      showToast('账号和密码不能为空', true);
+      return;
+    }
+
+    try {
+      const res = await requestJson('/api/users', 'POST', { username, name, password });
+      const data = await res.json();
+      if (res.ok) {
+        const isAdmin = username.toLowerCase() === 'admin';
+        showToast(isAdmin
+          ? (data.adminPasswordChanged
+              ? `主管理员密码已更新，并已即时同步至全机房学生端！`
+              : `主管理员账号信息已保存（密码未变化，未触发同步）`)
+          : `教师账号【${username}】保存成功！`);
+        userForm.reset();
+        inputUserUsername.readOnly = false;
+        if (userFormTitle) userFormTitle.textContent = '➕ 开通 / 修改教师账号';
+        renderUsers(data.users || []);
+      } else {
+        showToast(data.error || '保存账号失败', true);
+      }
+    } catch (err) {
+      showToast('保存账号失败: ' + err.message, true);
+    }
+  });
+}
 
 // 7. 登录与退出逻辑
 if (loginForm) {
@@ -609,7 +711,8 @@ if (loginForm) {
       if (res.ok && data.success && data.token) {
         setAuthToken(data.token);
         hideLoginModal();
-        showToast('登录成功！欢迎进入 EduGuard 教师管控后台');
+        const welcomeName = data.user?.name || data.user?.username || '教师';
+        showToast(`登录成功！欢迎【${welcomeName}】进入 EduGuard 教师控制台`);
         startDashboard();
       } else {
         if (loginError) {

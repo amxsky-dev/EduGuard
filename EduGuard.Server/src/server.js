@@ -10,20 +10,39 @@ const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws/client' });
 
-// 内存活动会话 Token 集合
-const activeTokens = new Set();
+// 内存活动会话 Token：token -> 创建时间戳(ms)
+// 设过期与数量上限：避免长期运行后无限累积；过期后 401，控制台会提示重新登录
+const activeTokens = new Map();
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;  // 12 小时
+const TOKEN_MAX_COUNT = 200;
 
 function generateToken() {
+  if (activeTokens.size >= TOKEN_MAX_COUNT) {
+    let oldest = null, oldestTime = Infinity;
+    for (const [t, ts] of activeTokens) { if (ts < oldestTime) { oldestTime = ts; oldest = t; } }
+    if (oldest) activeTokens.delete(oldest);
+  }
   const token = crypto.randomBytes(32).toString('hex');
-  activeTokens.add(token);
+  activeTokens.set(token, Date.now());
   return token;
+}
+
+function isTokenValid(token) {
+  if (!token) return false;
+  const ts = activeTokens.get(token);
+  if (!ts) return false;
+  if (Date.now() - ts > TOKEN_TTL_MS) {
+    activeTokens.delete(token);
+    return false;
+  }
+  return true;
 }
 
 // 鉴权拦截中间件：保护管理操作类接口
 function requireAuth(req, res, next) {
   const authHeader = req.headers['authorization'];
   const token = (authHeader && authHeader.startsWith('Bearer ')) ? authHeader.slice(7) : req.headers['x-auth-token'];
-  if (!token || !activeTokens.has(token)) {
+  if (!isTokenValid(token)) {
     return res.status(401).json({ error: '未登录或登录已过期，请重新登录' });
   }
   next();
@@ -33,20 +52,20 @@ app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// 广播消息给所有在线学生端
+// 广播消息给所有在线学生端 (直达所有已建立连接的客户端，避免重名覆盖导致的漏发)
 function broadcast(message) {
   const json = typeof message === 'string' ? message : JSON.stringify(message);
   let count = 0;
-  for (const dev of store.devices.values()) {
-    if (dev.online && dev.ws && dev.ws.readyState === 1) { // 1 = OPEN
+  wss.clients.forEach((ws) => {
+    if (ws.readyState === 1) { // 1 = OPEN
       try {
-        dev.ws.send(json);
+        ws.send(json);
         count++;
       } catch (e) {
         console.error('发送客户端失败:', e.message);
       }
     }
-  }
+  });
   return count;
 }
 
@@ -86,16 +105,16 @@ wss.on('connection', (ws, req) => {
     try {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'register') {
-        const payload = msg.payload || {};
+        const payload = (msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload)) ? msg.payload : {};
         store.upsertDevice(payload, ws);
         store.addLog('学生机上线', `${payload.hostname || '设备'} (${payload.ipAddress || clientIp}) 已上线`);
-        console.log(`[WebSocket] 设备注册: ${payload.hostname}`);
+        console.log(`[WebSocket] 设备注册: ${payload.hostname || '未知设备'}`);
 
         // 逐条发送并各自校验连接状态：任一发送失败不影响后续，避免学生端拿不到管理员密码
-        const send = (payload) => {
+        const send = (p) => {
           try {
             if (ws.readyState === 1) {
-              ws.send(JSON.stringify(payload));
+              ws.send(JSON.stringify(p));
             }
           } catch (e) {
             console.error('向学生端下发数据失败:', e.message);
@@ -115,8 +134,10 @@ wss.on('connection', (ws, req) => {
         // 自动同步当前管理员密码
         send({ type: 'update_admin_password', adminPassword: store.getAdminPassword() });
       } else if (msg.type === 'heartbeat') {
-        const payload = msg.payload || {};
+        const payload = (msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload)) ? msg.payload : {};
         store.upsertDevice(payload, ws);
+      } else {
+        console.log(`[WebSocket] 收到未知类型消息: ${msg.type}`);
       }
     } catch (e) {
       console.error('处理 WS 消息错误:', e.message);
@@ -150,12 +171,17 @@ function getLocalIps() {
 // 登录与鉴权 API
 app.post('/api/login', (req, res) => {
   const { username, password } = req.body || {};
-  const currentPassword = store.getAdminPassword();
+  const user = store.validateUser(username || 'admin', password);
   
-  if ((username === 'admin' || !username) && password === currentPassword) {
+  if (user) {
     const token = generateToken();
-    store.addLog('系统安全', `管理员成功登录控制台 (IP: ${req.ip || '未知'})`);
-    return res.json({ success: true, token, adminPassword: currentPassword });
+    store.addLog('系统安全', `教师/管理员【${user.name}】(${user.username}) 成功登录控制台 (IP: ${req.ip || '未知'})`);
+    return res.json({
+      success: true,
+      token,
+      user: { username: user.username, name: user.name },
+      adminPassword: store.getAdminPassword()
+    });
   }
   return res.status(401).json({ error: '账号或密码错误，请重新输入' });
 });
@@ -169,6 +195,59 @@ app.post('/api/logout', (req, res) => {
 
 app.get('/api/check-auth', requireAuth, (req, res) => {
   res.json({ authenticated: true, adminPassword: store.getAdminPassword() });
+});
+
+// 多账号管理 API
+app.get('/api/users', requireAuth, (req, res) => {
+  res.json(store.getUsers());
+});
+
+app.post('/api/users', requireAuth, (req, res) => {
+  const { username, password, name } = req.body || {};
+  if (!username) {
+    return res.status(400).json({ error: '账号不能为空' });
+  }
+  try {
+    const isOldAdmin = username.trim().toLowerCase() === 'admin';
+    const oldAdminPwd = store.getAdminPassword();
+    const saved = store.saveUser({ username, password, name });
+    if (store.lastSaveError) {
+      return res.status(500).json({ error: '账号已修改但写入磁盘失败：' + store.lastSaveError });
+    }
+
+    // 若更新了 admin 密码，自动广播同步给在线学生机
+    let adminPasswordChanged = false;
+    if (isOldAdmin && password && password.trim() !== oldAdminPwd) {
+      const count = broadcast({
+        type: 'update_admin_password',
+        adminPassword: password.trim()
+      });
+      adminPasswordChanged = true;
+      store.addLog('安全设置', `主管理员更新了学生端解锁密码，已同步至 ${count} 台在线电脑`);
+    }
+
+    store.addLog('账号管理', `维护了教师账号: ${saved.name} (${saved.username})`);
+    res.json({ success: true, user: saved, users: store.getUsers(), adminPasswordChanged });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/users/:username', requireAuth, (req, res) => {
+  const username = req.params.username;
+  try {
+    const success = store.deleteUser(username);
+    if (!success) {
+      return res.status(404).json({ error: '指定账号不存在' });
+    }
+    if (store.lastSaveError) {
+      return res.status(500).json({ error: '删除成功但写入磁盘失败：' + store.lastSaveError });
+    }
+    store.addLog('账号管理', `删除了教师账号: ${username}`);
+    return res.json({ success: true, users: store.getUsers() });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
 });
 
 // REST API 路由
@@ -199,7 +278,13 @@ app.post('/api/policies', requireAuth, (req, res) => {
   if (policy.urlAllowlist.length === 0) {
     return res.status(400).json({ error: '白名单不能为空：空白名单会导致学生机无法访问任何网址' });
   }
-  const saved = store.savePolicy(policy);
+  // savePolicy 在策略数量达 50 上限时抛错：捕获后返回 409，而不是让 Express 兜底成 HTML 500
+  let saved;
+  try {
+    saved = store.savePolicy(policy);
+  } catch (e) {
+    return res.status(409).json({ error: e.message });
+  }
   if (store.lastSaveError) {
     return res.status(500).json({ error: '策略已生效但写入磁盘失败，教师端重启后会丢失：' + store.lastSaveError });
   }
@@ -212,14 +297,19 @@ app.delete('/api/policies/:id', requireAuth, (req, res) => {
   if (!target) {
     return res.status(404).json({ error: '找不到指定策略，未执行删除' });
   }
-  if (store.activePolicyId === req.params.id) {
+  const wasActive = store.activePolicyId === req.params.id;
+  if (wasActive) {
     store.activePolicyId = null;
     store.isGlobalEnforced = false;
-    broadcast({ type: 'policy_clear' });
   }
   store.deletePolicy(req.params.id);
   if (store.lastSaveError) {
     return res.status(500).json({ error: '策略已删除但写入磁盘失败，教师端重启后会恢复：' + store.lastSaveError });
+  }
+  // 落盘成功后再广播解控（与 push/clear 的"先落盘后广播"约定一致）；
+  // 此前先广播后落盘，落盘失败时学生机已被解控而教师端报错，状态不一致
+  if (wasActive) {
+    broadcast({ type: 'policy_clear' });
   }
   store.addLog('删除策略', `删除了策略: ${target.name} (ID: ${req.params.id})`);
   res.json({ success: true });
@@ -236,11 +326,19 @@ app.post('/api/push/:id', requireAuth, (req, res) => {
     return res.status(404).json({ error: '找不到指定策略' });
   }
 
+  const prevActive = policy.isActive;
+  const prevActivePolicyId = store.activePolicyId;
+  const prevIsGlobalEnforced = store.isGlobalEnforced;
+
   policy.isActive = true;
   store.activePolicyId = policy.id;
   store.isGlobalEnforced = true;
   if (!store.saveData()) {
-    return res.status(500).json({ error: '已下发策略，但管控状态写入磁盘失败，教师端重启后会回滚：' + store.lastSaveError });
+    // 写入失败时还原内存状态，避免控制台谎报虚假管控状态
+    policy.isActive = prevActive;
+    store.activePolicyId = prevActivePolicyId;
+    store.isGlobalEnforced = prevIsGlobalEnforced;
+    return res.status(500).json({ error: '管控状态写入磁盘失败，操作已取消：' + store.lastSaveError });
   }
 
   const count = broadcast({
@@ -248,23 +346,29 @@ app.post('/api/push/:id', requireAuth, (req, res) => {
     payload: policy
   });
 
-  store.addLog('一键下发', `教师下发了策略【${policy.name}】，已即时推送至 ${count} 台在线学生机`);
+  store.addLog('一键下发', `教师下发了策略【${policy.name}】，已向 ${count} 台在线学生机发送推送`);
   res.json({ success: true, deliveredCount: count, policy });
 });
 
 // 一键解除全网限制
 app.post('/api/clear', requireAuth, (req, res) => {
+  const prevActivePolicyId = store.activePolicyId;
+  const prevIsGlobalEnforced = store.isGlobalEnforced;
+
   store.isGlobalEnforced = false;
   store.activePolicyId = null;
   if (!store.saveData()) {
-    return res.status(500).json({ error: '已下发解控指令，但管控状态写入磁盘失败，教师端重启后会重新管控：' + store.lastSaveError });
+    // 写入失败时还原内存状态
+    store.activePolicyId = prevActivePolicyId;
+    store.isGlobalEnforced = prevIsGlobalEnforced;
+    return res.status(500).json({ error: '解控状态写入磁盘失败，操作已取消：' + store.lastSaveError });
   }
 
   const count = broadcast({
     type: 'policy_clear'
   });
 
-  store.addLog('一键解控', `教师已解除全机房限制，${count} 台学生机恢复自由上网`);
+  store.addLog('一键解控', `教师已解除全机房限制，已向 ${count} 台在线学生机发送解控指令`);
   res.json({ success: true, deliveredCount: count });
 });
 
@@ -313,17 +417,22 @@ app.post('/api/settings/password', requireAuth, (req, res) => {
     return res.status(400).json({ error: '密码不能为空' });
   }
 
+  const oldPwd = store.getAdminPassword();
   const newPwd = store.setAdminPassword(adminPassword.trim());
   if (store.lastSaveError) {
-    return res.status(500).json({ error: '密码已同步至在线学生机，但教师端写入磁盘失败，重启后会回退为旧密码：' + store.lastSaveError });
+    // 此前文案谎称"已同步至在线学生机"，但 broadcast 在 return 之后根本未执行
+    return res.status(500).json({ error: '密码写入磁盘失败，本次修改未生效，重启后仍为旧密码：' + store.lastSaveError });
   }
-  const count = broadcast({
-    type: 'update_admin_password',
-    adminPassword: newPwd
-  });
 
-  store.addLog('安全设置', `管理员更新了学生端解锁密码，已即时同步至 ${count} 台在线电脑`);
-  res.json({ success: true, deliveredCount: count, adminPassword: newPwd });
+  const changed = newPwd !== oldPwd;
+  let count = 0;
+  if (changed) {
+    count = broadcast({ type: 'update_admin_password', adminPassword: newPwd });
+    store.addLog('安全设置', `管理员更新了学生端解锁密码，已同步至 ${count} 台在线电脑`);
+  } else {
+    store.addLog('安全设置', `管理员密码未变化，未触发同步`);
+  }
+  res.json({ success: true, changed, deliveredCount: count, adminPassword: newPwd });
 });
 
 const ServerDiscovery = require('./discovery');
@@ -340,12 +449,16 @@ server.on('error', (err) => {
   process.exit(1);
 });
 
+// 未捕获异常必须退出：否则进程带病存活、状态失真，教师端会持续显示"成功"而实际无效果
 process.on('uncaughtException', (err) => {
-  console.error('\n[未捕获异常]', err.message);
+  console.error('\n[未捕获异常]', err);
+  console.error('[未捕获异常] 进程将退出以避免状态失真，教师可重新启动 start_server.bat');
+  process.exit(1);
 });
 
 process.on('unhandledRejection', (reason) => {
   console.error('\n[未处理Promise拒绝]', reason);
+  process.exit(1);
 });
 
 server.listen(PORT, () => {

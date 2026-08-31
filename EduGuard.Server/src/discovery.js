@@ -45,8 +45,8 @@ class ServerDiscovery {
 
     const buf = Buffer.from(message);
     this.socket.send(buf, 0, buf.length, this.broadcastPort, '255.255.255.255', (err) => {
-      if (err && err.code !== 'ENETUNREACH') {
-        // 忽略无网络连接时的瞬态错误
+      if (err && err.code !== 'ENETUNREACH' && err.code !== 'EHOSTUNREACH') {
+        console.error('[UDP 广播信标] 发送异常:', err.message);
       }
     });
   }

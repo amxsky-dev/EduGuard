@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using EduGuard.Core.Models;
@@ -39,7 +40,15 @@ namespace EduGuard.Service
                     _currentPolicy.Name, _currentPolicy.UrlAllowlist?.Count ?? 0);
 
                 // 2. 初始执行策略应用
-                if (_currentPolicy.IsActive && _currentPolicy.UrlAllowlist != null && _currentPolicy.UrlAllowlist.Count > 0)
+                // 卸载标记：托盘"彻底卸载"会写入 .uninstalled。未提权的卸载流程可能停不掉本服务，
+                // 服务必须自查该标记——否则其自愈循环会每 5 秒把策略重新写回，造成"已卸载却仍被管控"。
+                if (IsUninstalled())
+                {
+                    _logger.LogWarning("检测到卸载标记 (.uninstalled)：跳过策略应用并清理注册表残留");
+                    _currentPolicy.IsActive = false;
+                    EdgePolicyManager.ClearPolicy(out _);
+                }
+                else if (_currentPolicy.IsActive && _currentPolicy.UrlAllowlist != null && _currentPolicy.UrlAllowlist.Count > 0)
                 {
                     if (EdgePolicyManager.ApplyPolicy(_currentPolicy, out string err))
                     {
@@ -56,7 +65,7 @@ namespace EduGuard.Service
                 }
 
                 // 3. 启动进程看门狗
-                _watchdog = new ProcessWatchdog(intervalMs: 1200);
+                _watchdog = new ProcessWatchdog(intervalMs: 2000);
                 _watchdog.ProcessBlocked += (procName, pid) =>
                 {
                     _logger.LogWarning("🚫 [看门狗拦截] 查杀非受信进程: {ProcessName} (PID: {Pid})", procName, pid);
@@ -158,7 +167,10 @@ namespace EduGuard.Service
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "服务初始化发生异常");
+                // 初始化失败必须退出服务（宿主停止会触发 StopAsync -> 清理注册表策略，即 fail-open）。
+                // 绝不能带着未知状态进入自愈循环：那会一边持续维持锁定、一边永远收不到云端解控指令。
+                _logger.LogCritical(ex, "服务初始化发生异常，为避免出现无法解除的锁定，服务将停止并还原上网策略");
+                return;
             }
 
             // 5. 守护与自愈循环 (每 5 秒检测一次注册表是否被篡改)
@@ -166,6 +178,15 @@ namespace EduGuard.Service
             {
                 try
                 {
+                    // 尊重卸载标记：一旦发现立即停止一切管控并退出服务
+                    if (IsUninstalled())
+                    {
+                        _logger.LogWarning("运行中检测到卸载标记 (.uninstalled)，服务停止管控并退出");
+                        EdgePolicyManager.ClearPolicy(out _);
+                        _watchdog?.Stop();
+                        return;
+                    }
+
                     if (_currentPolicy != null && _currentPolicy.IsActive && _currentPolicy.UrlAllowlist != null && _currentPolicy.UrlAllowlist.Count > 0)
                     {
                         bool isEnforced = EdgePolicyManager.IsPolicyEnforced();
@@ -174,6 +195,13 @@ namespace EduGuard.Service
                             _logger.LogWarning("⚠️ 检测到 Edge 注册表策略被篡改或丢失！正在执行自愈还原...");
                             EdgePolicyManager.ApplyPolicy(_currentPolicy, out _);
                         }
+                    }
+                    else if (_currentPolicy != null && !_currentPolicy.IsActive && EdgePolicyManager.IsPolicyEnforced())
+                    {
+                        // 与托盘版对齐：策略已停用但注册表仍处于阻断态时清理残留，
+                        // 否则该机会一直被锁而无人清理（历史缺陷：服务版只有 apply 分支）。
+                        _logger.LogWarning("检测到策略已停用但注册表仍残留阻断，执行清理...");
+                        EdgePolicyManager.ClearPolicy(out _);
                     }
                 }
                 catch (Exception ex)
@@ -189,6 +217,21 @@ namespace EduGuard.Service
                 {
                     break;
                 }
+            }
+        }
+
+        /// <summary>托盘"彻底卸载"写入的标记文件：存在即表示本机已退出管控，服务必须尊重</summary>
+        private static bool IsUninstalled()
+        {
+            try
+            {
+                return File.Exists(Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                    "EduGuard", ".uninstalled"));
+            }
+            catch
+            {
+                return false;
             }
         }
 

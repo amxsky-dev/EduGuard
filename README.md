@@ -123,8 +123,9 @@ Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发�
 ```
 
 说明：
-- 发布为**自包含单文件 exe**（约 154MB，免安装、内联完整 .NET 运行库），学生机**无需安装 .NET 运行时**；
+- 发布为**自包含单文件 exe**（约 70MB，启用压缩、免安装、内联完整 .NET 运行库），学生机**无需安装 .NET 运行时**；首次启动时会自解压原生库到 `%TEMP%\.net\...`，耗时数秒，若该临时目录被清理或被杀软拦截会导致启动失败；
 - `IncludeNativeLibrariesForSelfExtract=true` 会把 WPF/WinForms 的原生依赖 dll（`wpfgfx_cor3.dll`、`D3DCompiler_47_cor3.dll` 等）一并嵌入 exe，运行时自动解包加载——**分发包中无需再保留这些 dll**；缺了该参数时这些 dll 会单独输出，必须与 exe 同目录一并分发；
+- `EnableCompressionInSingleFile=true` 启用压缩，体积从约 154MB 降至约 70MB；代价是首次启动自解压稍慢；
 - `.pdb` 为调试符号，不会发布进单文件，无需分发；
 - 管理员密码由教师端统一管理并实时同步至学生端运行内存，学生端本地 `config.json` 仅保留 `serverWsUrl`，防学生窥探密码；
 - 如需发布后台服务/测试工具（可选）：`dotnet publish EduGuard.Client\EduGuard.Service -c Release -r win-x64 --self-contained true -o publish\standalone\EduGuardService`。

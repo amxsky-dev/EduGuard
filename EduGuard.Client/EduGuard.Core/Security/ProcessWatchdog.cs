@@ -14,20 +14,15 @@ namespace EduGuard.Core.Security
     public class ProcessWatchdog : IDisposable
     {
         private readonly HashSet<string> _blacklist = new(StringComparer.OrdinalIgnoreCase);
-        
-        // 常见的非受信任浏览器与游戏进程签名
-        // 注意：签名以"包含匹配"方式比对，过短的签名会误伤大量正常软件
-        // （例如 "Tor" 会命中 Monitor/Editor/Creator/Vector/History，"Opera" 会命中 Operational/Cooperation）。
-        // 因此所有签名必须 >= MinSignatureLength，短于此值的条目在加载时会被忽略。
-        private const int MinSignatureLength = 6;
 
-        private static readonly string[] BannedSignatures = new[]
-        {
-            "Google Chrome", "Chrome", "Chromium", "Mozilla Firefox", "Firefox", "Opera Browser",
-            "Opera Internet Browser", "Opera Software", "Brave Browser",
-            "360极速浏览器", "360安全浏览器", "360chrome", "搜狗高速浏览器", "QQ浏览器",
-            "2345加速浏览器", "2345浏览器", "Tor Browser", "Steam Client", "WeGame", "Epic Games"
-        };
+        // 设计原则（2026-08-31 评审后确立）：
+        // 看门狗只查杀"教师端策略黑名单里明确列出的进程"，精确匹配进程名，不做任何
+        // 签名 / 版本信息 / 路径推断。历史上曾用 BannedSignatures 子串匹配做"防改名检测"，
+        // 连续三轮造成误杀（"Tor" 命中 Monitor/Editor/History、"Chrome"/"Chromium" 命中
+        // Electron 内核的教学与投屏软件），而它防御的"学生改名浏览器"在小学生威胁模型下
+        // 并不成立。误杀课堂软件的代价远大于防改名的收益，故整层移除。
+        //
+        // SystemSafeProcesses 白名单保留，用途变为：防止教师误把系统关键进程名加入黑名单。
 
         // 系统核心进程与显卡驱动白名单（绝对不可触碰或杀灭）
         private static readonly HashSet<string> SystemSafeProcesses = new(StringComparer.OrdinalIgnoreCase)
@@ -57,17 +52,20 @@ namespace EduGuard.Core.Security
         {
             Stop();
 
-            _blacklist.Clear();
-            if (blacklist != null)
+            lock (_blacklist)
             {
-                foreach (var item in blacklist)
+                _blacklist.Clear();
+                if (blacklist != null)
                 {
-                    if (!string.IsNullOrWhiteSpace(item))
+                    foreach (var item in blacklist)
                     {
-                        var cleanName = CleanProcessName(item);
-                        if (!string.IsNullOrEmpty(cleanName))
+                        if (!string.IsNullOrWhiteSpace(item))
                         {
-                            _blacklist.Add(cleanName);
+                            var cleanName = CleanProcessName(item);
+                            if (!string.IsNullOrEmpty(cleanName))
+                            {
+                                _blacklist.Add(cleanName);
+                            }
                         }
                     }
                 }
@@ -191,52 +189,13 @@ namespace EduGuard.Core.Security
 
                     string procName = proc.ProcessName;
 
-                    // 2. 严格保护系统核心与显卡驱动进程（绝对不触碰）
+                    // 2. 严格保护系统核心与显卡驱动进程（防止教师误把系统关键进程名加进黑名单）
                     if (IsProtectedSystemProcess(procName)) continue;
 
-                    // 3. 黑名单匹配（大小写完全不敏感）
-                    bool isBanned = currentBlacklist.Contains(procName);
-
-                    // 4. 深度防改名检测（仅对非系统路径的用户应用进行文件头排查）
-                    if (!isBanned)
-                    {
-                        try
-                        {
-                            var mainModule = proc.MainModule;
-                            var filePath = mainModule?.FileName;
-
-                            // 如果位于 Windows 或 System32 目录，绝对不查杀
-                            if (!string.IsNullOrEmpty(filePath))
-                            {
-                                var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                                if (filePath.StartsWith(winDir, StringComparison.OrdinalIgnoreCase))
-                                {
-                                    continue;
-                                }
-
-                                var fileDesc = mainModule?.FileVersionInfo?.FileDescription ?? string.Empty;
-                                var prodName = mainModule?.FileVersionInfo?.ProductName ?? string.Empty;
-                                var origName = mainModule?.FileVersionInfo?.OriginalFilename ?? string.Empty;
-
-                                foreach (var sig in BannedSignatures)
-                                {
-                                    // 过短的签名一律跳过，避免 Monitor/Editor/History 之类误杀
-                                    if (string.IsNullOrEmpty(sig) || sig.Length < MinSignatureLength) continue;
-
-                                    if (fileDesc.Contains(sig, StringComparison.OrdinalIgnoreCase) ||
-                                        prodName.Contains(sig, StringComparison.OrdinalIgnoreCase) ||
-                                        origName.Contains(sig, StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        isBanned = true;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        catch { } // 忽略无权限读取模块信息的安全进程
-                    }
-
-                    if (isBanned)
+                    // 3. 黑名单匹配（大小写完全不敏感）——唯一查杀依据。
+                    //    只杀教师端策略里明确列出的进程，绝不做签名/版本信息推断，
+                    //    从根上杜绝误杀未列入黑名单的软件。
+                    if (currentBlacklist.Contains(procName))
                     {
                         int pid = proc.Id;
                         proc.Kill();
