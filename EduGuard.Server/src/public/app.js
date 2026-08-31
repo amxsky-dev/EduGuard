@@ -32,6 +32,62 @@ const chkDoh = document.getElementById('chk-doh');
 const chkTaskMgr = document.getElementById('chk-taskmgr');
 const chkRegedit = document.getElementById('chk-regedit');
 
+// 登录与鉴权状态管理
+const AUTH_TOKEN_KEY = 'eduguard_auth_token';
+
+function getAuthToken() {
+  return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+}
+
+function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  }
+}
+
+function clearAuthToken() {
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
+// 登录遮罩 DOM 引用
+const loginOverlay = document.getElementById('login-overlay');
+const loginForm = document.getElementById('login-form');
+const loginUsername = document.getElementById('login-username');
+const loginPassword = document.getElementById('login-password');
+const loginError = document.getElementById('login-error');
+const btnLoginSubmit = document.getElementById('btn-login-submit');
+const btnLogout = document.getElementById('btn-logout');
+
+function showLoginModal(errorMsg = '') {
+  if (loginOverlay) {
+    loginOverlay.classList.remove('hidden');
+    if (errorMsg) {
+      loginError.textContent = errorMsg;
+      loginError.style.display = 'block';
+    } else {
+      loginError.style.display = 'none';
+    }
+    setTimeout(() => {
+      if (loginPassword) loginPassword.focus();
+    }, 100);
+  }
+}
+
+function hideLoginModal() {
+  if (loginOverlay) {
+    loginOverlay.classList.add('hidden');
+    if (loginError) loginError.style.display = 'none';
+    if (loginPassword) loginPassword.value = '';
+  }
+}
+
+function handleUnauthorized() {
+  clearAuthToken();
+  showLoginModal('登录会话已失效或尚未登录，请验证管理员密码');
+}
+
 // Toast 提示
 let toastTimer = null;
 function showToast(message, isError = false) {
@@ -44,13 +100,10 @@ function showToast(message, isError = false) {
   toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
 }
 
-// 写操作超时：服务端"进程存活但已卡死"时 fetch 既不会 resolve 也不会 reject，
-// 没有超时会导致按钮点击后永久无响应、既不成功也不报错。
+// 写操作超时与请求封装
 const WRITE_TIMEOUT_MS = 5000;
 
 function makeTimeoutSignal(ms) {
-  // 老版本浏览器没有 AbortSignal.timeout，降级为不设超时，
-  // 避免抛 TypeError 被 catch 吞掉后被误判成"服务离线"
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
     return AbortSignal.timeout(ms);
   }
@@ -61,11 +114,24 @@ async function requestJson(url, method, body) {
   const options = { method };
   const signal = makeTimeoutSignal(WRITE_TIMEOUT_MS);
   if (signal) options.signal = signal;
+  
+  const headers = {};
+  const token = getAuthToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
   if (body !== undefined) {
-    options.headers = { 'Content-Type': 'application/json' };
+    headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
-  return fetch(url, options);
+  options.headers = headers;
+
+  const res = await fetch(url, options);
+  if (res.status === 401 && !url.includes('/api/login')) {
+    handleUnauthorized();
+  }
+  return res;
 }
 
 // 1. 获取全局状态
@@ -470,13 +536,16 @@ const inputAdminPassword = document.getElementById('input-admin-password');
 
 document.getElementById('btn-open-password-modal').addEventListener('click', async () => {
   try {
-    const res = await fetch('/api/settings/password');
-    const data = await res.json();
-    inputAdminPassword.value = data.adminPassword || 'admin';
+    const res = await requestJson('/api/settings/password', 'GET');
+    if (res.ok) {
+      const data = await res.json();
+      inputAdminPassword.value = data.adminPassword || 'admin';
+      passwordModal.style.display = 'flex';
+    }
   } catch {
     inputAdminPassword.value = 'admin';
+    passwordModal.style.display = 'flex';
   }
-  passwordModal.style.display = 'flex';
 });
 
 document.getElementById('btn-close-password-modal').addEventListener('click', () => {
@@ -509,25 +578,122 @@ passwordForm.addEventListener('submit', async (e) => {
   }
 });
 
-// 初始化加载与定时刷新
+// 7. 登录与退出逻辑
+if (loginForm) {
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = (loginUsername ? loginUsername.value.trim() : 'admin') || 'admin';
+    const password = loginPassword ? loginPassword.value : '';
+
+    if (!password) {
+      if (loginError) {
+        loginError.textContent = '请输入管理员密码';
+        loginError.style.display = 'block';
+      }
+      return;
+    }
+
+    const btnText = btnLoginSubmit?.querySelector('.btn-login-text');
+    const btnSpinner = btnLoginSubmit?.querySelector('.btn-login-spinner');
+    if (btnText) btnText.style.display = 'none';
+    if (btnSpinner) btnSpinner.style.display = 'inline';
+    if (btnLoginSubmit) btnLoginSubmit.disabled = true;
+
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.token) {
+        setAuthToken(data.token);
+        hideLoginModal();
+        showToast('登录成功！欢迎进入 EduGuard 教师管控后台');
+        startDashboard();
+      } else {
+        if (loginError) {
+          loginError.textContent = data.error || '账号或密码错误';
+          loginError.style.display = 'block';
+        }
+        if (loginPassword) {
+          loginPassword.focus();
+          loginPassword.select();
+        }
+      }
+    } catch (err) {
+      if (loginError) {
+        loginError.textContent = '连接服务器失败: ' + err.message;
+        loginError.style.display = 'block';
+      }
+    } finally {
+      if (btnText) btnText.style.display = 'inline';
+      if (btnSpinner) btnSpinner.style.display = 'none';
+      if (btnLoginSubmit) btnLoginSubmit.disabled = false;
+    }
+  });
+}
+
+if (btnLogout) {
+  btnLogout.addEventListener('click', async () => {
+    if (!confirm('确定要退出当前管理控制台吗？')) return;
+    try {
+      await requestJson('/api/logout', 'POST');
+    } catch {}
+    clearAuthToken();
+    showLoginModal();
+    showToast('已安全退出管理后台');
+  });
+}
+
+// 8. 控制台启动与鉴权探测
 let isPolling = false;
-async function init() {
+let pollTimer = null;
+
+async function startDashboard() {
   await fetchStatus();
   await fetchPolicies();
   await fetchDevices();
 
-  // 每 3 秒刷新一次状态与在线设备列表（带并发保护）
-  setInterval(async () => {
-    if (isPolling) return;
-    isPolling = true;
-    try {
-      await fetchStatus();
-      await fetchDevices();
-    } catch (e) {
-    } finally {
-      isPolling = false;
-    }
-  }, 3000);
+  if (!pollTimer) {
+    pollTimer = setInterval(async () => {
+      if (isPolling) return;
+      if (!getAuthToken()) return;
+      isPolling = true;
+      try {
+        await fetchStatus();
+        await fetchDevices();
+      } catch (e) {
+      } finally {
+        isPolling = false;
+      }
+    }, 3000);
+  }
 }
 
-init();
+async function checkAuthAndInit() {
+  const token = getAuthToken();
+  if (!token) {
+    showLoginModal();
+    // 允许未登录状态下先渲染基础状态
+    fetchStatus().catch(() => {});
+    return;
+  }
+
+  try {
+    const res = await requestJson('/api/check-auth', 'GET');
+    if (res.ok) {
+      hideLoginModal();
+      startDashboard();
+    } else {
+      clearAuthToken();
+      showLoginModal('登录凭据已过期，请重新登录');
+      fetchStatus().catch(() => {});
+    }
+  } catch (err) {
+    // 若服务临时无响应，先展示登录
+    showLoginModal();
+  }
+}
+
+checkAuthAndInit();

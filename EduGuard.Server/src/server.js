@@ -3,11 +3,31 @@ const path = require('path');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 const cors = require('cors');
+const crypto = require('crypto');
 const store = require('./store');
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws/client' });
+
+// 内存活动会话 Token 集合
+const activeTokens = new Set();
+
+function generateToken() {
+  const token = crypto.randomBytes(32).toString('hex');
+  activeTokens.add(token);
+  return token;
+}
+
+// 鉴权拦截中间件：保护管理操作类接口
+function requireAuth(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = (authHeader && authHeader.startsWith('Bearer ')) ? authHeader.slice(7) : req.headers['x-auth-token'];
+  if (!token || !activeTokens.has(token)) {
+    return res.status(401).json({ error: '未登录或登录已过期，请重新登录' });
+  }
+  next();
+}
 
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
@@ -127,6 +147,30 @@ function getLocalIps() {
   return results;
 }
 
+// 登录与鉴权 API
+app.post('/api/login', (req, res) => {
+  const { username, password } = req.body || {};
+  const currentPassword = store.getAdminPassword();
+  
+  if ((username === 'admin' || !username) && password === currentPassword) {
+    const token = generateToken();
+    store.addLog('系统安全', `管理员成功登录控制台 (IP: ${req.ip || '未知'})`);
+    return res.json({ success: true, token, adminPassword: currentPassword });
+  }
+  return res.status(401).json({ error: '账号或密码错误，请重新输入' });
+});
+
+app.post('/api/logout', (req, res) => {
+  const authHeader = req.headers['authorization'];
+  const token = (authHeader && authHeader.startsWith('Bearer ')) ? authHeader.slice(7) : req.headers['x-auth-token'];
+  if (token) activeTokens.delete(token);
+  res.json({ success: true });
+});
+
+app.get('/api/check-auth', requireAuth, (req, res) => {
+  res.json({ authenticated: true, adminPassword: store.getAdminPassword() });
+});
+
 // REST API 路由
 app.get('/api/status', (req, res) => {
   const devices = store.getDevices();
@@ -147,7 +191,7 @@ app.get('/api/policies', (req, res) => {
   res.json(store.getPolicies());
 });
 
-app.post('/api/policies', (req, res) => {
+app.post('/api/policies', requireAuth, (req, res) => {
   const policy = req.body;
   if (!policy.name || !Array.isArray(policy.urlAllowlist)) {
     return res.status(400).json({ error: '策略格式不正确，需提供名称和白名单列表' });
@@ -163,7 +207,7 @@ app.post('/api/policies', (req, res) => {
   res.json(saved);
 });
 
-app.delete('/api/policies/:id', (req, res) => {
+app.delete('/api/policies/:id', requireAuth, (req, res) => {
   const target = store.getPolicyById(req.params.id);
   if (!target) {
     return res.status(404).json({ error: '找不到指定策略，未执行删除' });
@@ -186,7 +230,7 @@ app.get('/api/devices', (req, res) => {
 });
 
 // 一键下发策略至全机房
-app.post('/api/push/:id', (req, res) => {
+app.post('/api/push/:id', requireAuth, (req, res) => {
   const policy = store.getPolicyById(req.params.id);
   if (!policy) {
     return res.status(404).json({ error: '找不到指定策略' });
@@ -209,7 +253,7 @@ app.post('/api/push/:id', (req, res) => {
 });
 
 // 一键解除全网限制
-app.post('/api/clear', (req, res) => {
+app.post('/api/clear', requireAuth, (req, res) => {
   store.isGlobalEnforced = false;
   store.activePolicyId = null;
   if (!store.saveData()) {
@@ -225,7 +269,7 @@ app.post('/api/clear', (req, res) => {
 });
 
 // 远程机房维护与广播 API
-app.post('/api/remote/shutdown', (req, res) => {
+app.post('/api/remote/shutdown', requireAuth, (req, res) => {
   const count = broadcast({
     type: 'remote_command',
     command: 'shutdown'
@@ -234,7 +278,7 @@ app.post('/api/remote/shutdown', (req, res) => {
   res.json({ success: true, deliveredCount: count });
 });
 
-app.post('/api/remote/reboot', (req, res) => {
+app.post('/api/remote/reboot', requireAuth, (req, res) => {
   const count = broadcast({
     type: 'remote_command',
     command: 'reboot'
@@ -243,7 +287,7 @@ app.post('/api/remote/reboot', (req, res) => {
   res.json({ success: true, deliveredCount: count });
 });
 
-app.post('/api/remote/notify', (req, res) => {
+app.post('/api/remote/notify', requireAuth, (req, res) => {
   const { message } = req.body;
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: '通知内容不能为空' });
@@ -259,11 +303,11 @@ app.post('/api/remote/notify', (req, res) => {
 });
 
 // 管理员密码设置与同步 API
-app.get('/api/settings/password', (req, res) => {
+app.get('/api/settings/password', requireAuth, (req, res) => {
   res.json({ adminPassword: store.getAdminPassword() });
 });
 
-app.post('/api/settings/password', (req, res) => {
+app.post('/api/settings/password', requireAuth, (req, res) => {
   const { adminPassword } = req.body;
   if (!adminPassword || typeof adminPassword !== 'string' || !adminPassword.trim()) {
     return res.status(400).json({ error: '密码不能为空' });

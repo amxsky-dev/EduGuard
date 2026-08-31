@@ -98,7 +98,7 @@ class DataStore {
     this.policies = [...defaultPolicies];
     this.devices = new Map(); // machineId -> device object
     this.activePolicyId = "pol_smartedu";
-    this.isGlobalEnforced = true;
+    this.isGlobalEnforced = false;
     this.adminPassword = "admin";
     this.logs = [];
     this.lastSaveError = null;

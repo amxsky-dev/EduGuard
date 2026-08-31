@@ -138,7 +138,7 @@
       "id": "pol_1788137479757"
     }
   ],
-  "activePolicyId": "pol_smartedu",
-  "isGlobalEnforced": true,
-  "adminPassword": "admin"
+  "activePolicyId": null,
+  "isGlobalEnforced": false,
+  "adminPassword": "123"
 }

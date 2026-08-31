@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EduGuard 智慧机房上网管控与学习专线管理系统</title>
+  <title>EduGuard 上网管控与学习专线管理系统</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -17,6 +17,9 @@
           <p class="subtitle">学生上网防娱乐与学习专线管控系统</p>
         </div>
       </div>
+      <div class="author-badge" title="EduGuard 作者">
+         开发者：<strong>曾凡宇</strong>
+      </div>
       <div class="header-status">
         <div class="status-badge" style="background: #e0e7ff; color: #3730a3;" id="teacher-ip-badge">
           <span>教师端IP: <strong id="teacher-ip-text">获取中...</strong></span>
@@ -28,6 +31,9 @@
         <div class="device-counter">
           在线学生机: <strong id="online-count">0</strong> / <span id="total-count">0</span>
         </div>
+        <button class="btn-logout" id="btn-logout" title="退出管理控制台">
+          <span>退出登录</span>
+        </button>
       </div>
     </header>
 
@@ -105,7 +111,7 @@
             <li class="check-item active">
               <span class="check-icon">✓</span>
               <div>
-                <strong>全网默认阻断 (URLBlocklist)</strong>
+                <strong>全网默认阻断</strong>
                 <p>拦截所有未在白名单的网址与搜索引擎外链</p>
               </div>
             </li>
@@ -174,7 +180,7 @@
 
         <div class="form-group">
           <label for="form-policy-urls">
-            🌐 放行网址白名单 (URLAllowlist) <span class="required">*</span>
+            放行网址白名单<span class="required">*</span>
             <small class="tip">每行一个域名或网址（例如写 <code>smartedu.cn</code> 会自动放行该域名及全部子域名）</small>
           </label>
           <textarea id="form-policy-urls" rows="5" placeholder="smartedu.cn&#10;icourse163.org&#10;alicdn.com&#10;bdstatic.com" required></textarea>
@@ -182,8 +188,8 @@
 
         <div class="form-group">
           <label for="form-policy-processes">
-            🛡️ 看门狗拦截进程黑名单 (ProcessBlacklist)
-            <small class="tip">每行一个需查杀的应用程序名称（无需写 .exe），看门狗将在学生机毫秒级秒杀这些应用及改名伪装版</small>
+            看门狗拦截进程黑名单
+            <small class="tip">每行一个需查杀的应用程序名称（无需写 .exe），看门狗将在学生机秒杀这些应用及改名伪装版</small>
           </label>
           <textarea id="form-policy-processes" rows="4" placeholder="chrome&#10;firefox&#10;opera&#10;brave&#10;360chrome&#10;360se&#10;sogouexplorer&#10;qqbrowser&#10;2345explorer&#10;steam&#10;epicgameslauncher&#10;wegame"></textarea>
         </div>
@@ -243,6 +249,43 @@
           <button type="submit" class="btn btn-primary">保存并同步全机房</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 全屏毛玻璃登录遮罩 (SPA 无缝覆盖) -->
+  <div class="login-overlay" id="login-overlay">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="login-icon">🛡️</div>
+        <h2>EduGuard 管控后台</h2>
+      </div>
+
+      <form id="login-form">
+        <div class="login-form-group">
+          <label for="login-username">管理员账号</label>
+          <div class="input-with-icon">
+            <span class="field-icon">👤</span>
+            <input type="text" id="login-username" value="admin" placeholder="请输入管理员账号" required autocomplete="username">
+          </div>
+        </div>
+
+        <div class="login-form-group">
+          <label for="login-password">管理密码</label>
+          <div class="input-with-icon">
+            <span class="field-icon">🔑</span>
+            <input type="password" id="login-password" placeholder="请输入管理密码" required autocomplete="current-password" autofocus>
+          </div>
+        </div>
+
+        <div class="login-error" id="login-error" style="display: none;"></div>
+
+        <button type="submit" class="btn-login" id="btn-login-submit">
+          <span class="btn-login-text">登 录 控 制 台</span>
+          <span class="btn-login-spinner" style="display: none;">⏳ 正在验证...</span>
+        </button>
+      </form>
+      
+      
     </div>
   </div>
 

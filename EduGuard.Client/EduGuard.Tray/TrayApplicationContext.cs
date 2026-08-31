@@ -61,17 +61,20 @@ namespace EduGuard.Tray
             _quickLaunchMenuItem = new ToolStripMenuItem("🚀 快捷直达学习平台");
             _contextMenu.Items.Add(_quickLaunchMenuItem);
 
-            var viewUrlsItem = new ToolStripMenuItem("📋 查看放行学习网址", null, OnViewUrlsClicked);
+            var viewUrlsItem = new ToolStripMenuItem("📋 查看放行网址", null, OnViewUrlsClicked);
             _contextMenu.Items.Add(viewUrlsItem);
 
-            var refreshItem = new ToolStripMenuItem("🔄 强制刷新并应用策略", null, OnManualRefreshClicked);
+            var refreshItem = new ToolStripMenuItem("🔄 刷新并应用策略", null, OnManualRefreshClicked);
             _contextMenu.Items.Add(refreshItem);
 
-            var setServerItem = new ToolStripMenuItem("⚙️ 配置教师端服务器 IP", null, OnSetServerClicked);
+            var setServerItem = new ToolStripMenuItem("⚙️ 配置管理员服务器 IP", null, OnSetServerClicked);
             _contextMenu.Items.Add(setServerItem);
 
-            var unlockItem = new ToolStripMenuItem("🔑 教师/管理员密码解锁", null, OnAdminUnlockClicked);
+            var unlockItem = new ToolStripMenuItem("🔑 管理员密码解锁", null, OnAdminUnlockClicked);
             _contextMenu.Items.Add(unlockItem);
+
+            var uninstallItem = new ToolStripMenuItem("🗑️ 卸载客户端", null, OnUninstallClicked);
+            _contextMenu.Items.Add(uninstallItem);
 
             _contextMenu.Items.Add(new ToolStripSeparator());
 
@@ -100,15 +103,29 @@ namespace EduGuard.Tray
                 });
             };
 
-            // 2. 加载本地初始策略并自动应用
-            _activePolicy = PolicyCache.Load() ?? PolicyCache.GetDefaultFallbackPolicy();
-            if (_activePolicy != null && _activePolicy.IsActive && _activePolicy.UrlAllowlist != null && _activePolicy.UrlAllowlist.Count > 0)
+            // 2. 加载本地初始策略并自动应用 (检测卸载标记)
+            var uninstalledMarker = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "EduGuard",
+                ".uninstalled"
+            );
+            if (File.Exists(uninstalledMarker))
             {
-                ApplyPolicyDirectly(_activePolicy, "本地初始化");
+                _activePolicy = PolicyCache.GetDefaultFallbackPolicy();
+                _activePolicy.IsActive = false;
+                ClearPolicyDirectly("本地初始化(已彻底卸载状态)");
             }
             else
             {
-                ClearPolicyDirectly("本地初始化(自由上网模式)");
+                _activePolicy = PolicyCache.Load() ?? PolicyCache.GetDefaultFallbackPolicy();
+                if (_activePolicy != null && _activePolicy.IsActive && _activePolicy.UrlAllowlist != null && _activePolicy.UrlAllowlist.Count > 0)
+                {
+                    ApplyPolicyDirectly(_activePolicy, "本地初始化");
+                }
+                else
+                {
+                    ClearPolicyDirectly("本地初始化(自由上网模式)");
+                }
             }
 
             // 3. 启动云端实时同步长连接
@@ -520,6 +537,124 @@ namespace EduGuard.Tray
                 {
                     MessageBox.Show("密码错误，拒绝退出！", "操作受限", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
+            }
+        }
+
+        private void OnUninstallClicked(object? sender, EventArgs e)
+        {
+            var prompt = new PasswordPromptForm("请输入管理员密码以彻底卸载客户端并恢复原样:");
+            if (prompt.ShowDialog() == DialogResult.OK)
+            {
+                if (prompt.Password == _adminPassword)
+                {
+                    if (MessageBox.Show(
+                        "确定要彻底卸载 EduGuard 学生端并恢复电脑原样吗？\n\n此操作将执行以下恢复清理：\n" +
+                        "1. 退出后台并完全解除守护\n\n" +
+                        "点击【是】将立即执行彻底卸载并还原系统。",
+                        "彻底卸载与还原确认", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    {
+                        PerformCompleteUninstall();
+                    }
+                }
+                else
+                {
+                    MessageBox.Show("密码错误，拒绝卸载！", "鉴权失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void PerformCompleteUninstall()
+        {
+            try
+            {
+                _notifyIcon.Visible = false;
+                _statusTimer.Stop();
+                _cloudClient?.Dispose();
+                _watchdog?.Dispose();
+
+                // 1. 完全清除注册表策略
+                EdgePolicyManager.ClearPolicy(out _);
+
+                // 2. 删除开机自启任务与注册表 Run 键
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "powershell.exe",
+                        Arguments = "-NoProfile -ExecutionPolicy Bypass -Command \"Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like '*EduGuard*' } | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue\"",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    })?.WaitForExit(3000);
+                }
+                catch { }
+
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "schtasks.exe",
+                        Arguments = "/delete /tn \"EduGuard_AutoStart\" /f",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    })?.WaitForExit(3000);
+                }
+                catch { }
+
+                try
+                {
+                    using var runKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+                    runKey?.DeleteValue("EduGuard", throwOnMissingValue: false);
+                }
+                catch { }
+
+                try
+                {
+                    using var lmRunKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+                    lmRunKey?.DeleteValue("EduGuard", throwOnMissingValue: false);
+                }
+                catch { }
+
+                // 3. 删除 ProgramData 缓存与数据目录并写入卸载标记
+                try
+                {
+                    var programDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EduGuard");
+                    if (Directory.Exists(programDataDir))
+                    {
+                        Directory.Delete(programDataDir, recursive: true);
+                    }
+                    Directory.CreateDirectory(programDataDir);
+                    File.WriteAllText(Path.Combine(programDataDir, ".uninstalled"), "uninstalled");
+                }
+                catch { }
+
+                // 4. 刷新 DNS 缓存
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "ipconfig.exe",
+                        Arguments = "/flushdns",
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    })?.WaitForExit(2000);
+                }
+                catch { }
+
+                MessageBox.Show(
+                    "EduGuard 学生端管控已彻底移除！\n\n" +
+                    "✓ Edge 浏览器已恢复全网自由访问\n" +
+                    "✓ 开机自启任务已清除\n" +
+                    "✓ 本地数据与策略缓存已清空\n\n" +
+                    "电脑已完全恢复至初始状态。如需彻底删除程序文件，您可直接删除本程序所在文件夹。",
+                    "彻底卸载完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"卸载清理提示: {ex.Message}", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            finally
+            {
+                Application.Exit();
             }
         }
 
