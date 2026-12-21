@@ -1,38 +1,39 @@
-@echo off
-title EduGuard - ³¹µ×Ð¶ÔØÑ§Éú¶Ë²¢»Ö¸´µçÄÔÔ­Ñù
+ï»¿@echo off
+chcp 65001 >nul
+title EduGuard - å½»åº•å¸è½½å­¦ç”Ÿç«¯å¹¶æ¢å¤ç”µè„‘åŽŸæ ·
 color 0c
 cd /d "%~dp0"
 
-:: ¼ì²éÊÇ·ñ¾ß±¸¹ÜÀíÔ±È¨ÏÞ£¬ÈôÎÞÔò×Ô¶¯µ¯³ö UAC ÉêÇëÌáÈ¨
+:: æ£€æŸ¥æ˜¯å¦å…·å¤‡ç®¡ç†å‘˜æƒé™ï¼Œè‹¥æ— åˆ™è‡ªåŠ¨å¼¹å‡º UAC ç”³è¯·ææƒ
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-    echo [ÌáÊ¾] ÕýÔÚÇëÇó¹ÜÀíÔ±È¨ÏÞÒÔÖ´ÐÐ³¹µ×Ð¶ÔØ£¬ÇëÔÚµ¯³öµÄ UAC ´°¿ÚÖÐµã»÷¡°ÊÇ¡±...
+    echo [æç¤º] æ­£åœ¨è¯·æ±‚ç®¡ç†å‘˜æƒé™ä»¥æ‰§è¡Œå½»åº•å¸è½½ï¼Œè¯·åœ¨å¼¹å‡ºçš„ UAC çª—å£ä¸­ç‚¹å‡»â€œæ˜¯â€...
     powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
     exit /b
 )
 
 cls
 echo ===================================================
-echo     EduGuard - ÕýÔÚ³¹µ×Ð¶ÔØÑ§Éú¶Ë²¢ÍêÈ«»Ö¸´µçÄÔÔ­Ñù
+echo     EduGuard - æ­£åœ¨å½»åº•å¸è½½å­¦ç”Ÿç«¯å¹¶å®Œå…¨æ¢å¤ç”µè„‘åŽŸæ ·
 echo ===================================================
 echo.
-echo ¾¯¸æ£º´Ë²Ù×÷½«³¹µ×ÒÆ³ý EduGuard ºóÌ¨ÊØ»¤¡¢¿ª»ú×ÔÆô¡¢×¢²á±í²ßÂÔ¼°±¾µØÊý¾Ý£¡
+echo è­¦å‘Šï¼šæ­¤æ“ä½œå°†å½»åº•ç§»é™¤ EduGuard åŽå°å®ˆæŠ¤ã€å¼€æœºè‡ªå¯ã€æ³¨å†Œè¡¨ç­–ç•¥åŠæœ¬åœ°æ•°æ®ï¼
 echo.
-set /p confirm="È·ÈÏÒª³¹µ×Ð¶ÔØ²¢»Ö¸´Ô­ÑùÂð£¿(Y/N): "
+set /p confirm="ç¡®è®¤è¦å½»åº•å¸è½½å¹¶æ¢å¤åŽŸæ ·å—ï¼Ÿ(Y/N): "
 if /i not "%confirm%"=="Y" (
     echo.
-    echo ÒÑÈ¡ÏûÐ¶ÔØ²Ù×÷¡£
+    echo å·²å–æ¶ˆå¸è½½æ“ä½œã€‚
     pause
     exit /b
 )
 
 cls
 echo ===================================================
-echo   ÕýÔÚÖ´ÐÐ³¹µ×Ð¶ÔØÓëÏµÍ³»·¾³ÍêÈ«»¹Ô­...
+echo   æ­£åœ¨æ‰§è¡Œå½»åº•å¸è½½ä¸Žç³»ç»ŸçŽ¯å¢ƒå®Œå…¨è¿˜åŽŸ...
 echo ===================================================
 echo.
 
-echo [1/8] ÕýÔÚÍ£Ö¹²¢³¹µ×ÖÕÖ¹ËùÓÐºóÌ¨·þÎñÓë½ø³Ì...
+echo [1/8] æ­£åœ¨åœæ­¢å¹¶å½»åº•ç»ˆæ­¢æ‰€æœ‰åŽå°æœåŠ¡ä¸Žè¿›ç¨‹...
 net stop EduGuardService >nul 2>&1
 sc stop EduGuardService >nul 2>&1
 sc config EduGuardService start= disabled >nul 2>&1
@@ -41,18 +42,18 @@ taskkill /f /im EduGuard.Tray.exe >nul 2>&1
 taskkill /f /im EduGuard.Service.exe >nul 2>&1
 taskkill /f /im EduGuard.Tester.exe >nul 2>&1
 
-echo [2/8] ÕýÔÚ³¹µ×ÇåÀíËùÓÐ¼Æ»®ÈÎÎñ (PowerShell + schtasks Ë«ÖØ×¢Ïú)...
+echo [2/8] æ­£åœ¨å½»åº•æ¸…ç†æ‰€æœ‰è®¡åˆ’ä»»åŠ¡ (PowerShell + schtasks åŒé‡æ³¨é”€)...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like '*EduGuard*' } | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue" >nul 2>&1
 schtasks /delete /tn "EduGuard_AutoStart" /f >nul 2>&1
-schtasks /delete /tn "\EduGuard_AutoStart" /f >nul 2>&1
+schtasks /delete /tn "EduGuard_AutoStart" /f >nul 2>&1
 schtasks /delete /tn "EduGuard" /f >nul 2>&1
-schtasks /delete /tn "\EduGuard" /f >nul 2>&1
+schtasks /delete /tn "EduGuard" /f >nul 2>&1
 
-echo [3/8] ÕýÔÚÇåÀíËùÓÐ¿ª»úÆô¶¯Ïî (×¢²á±í Run ¼üÓëÆô¶¯ÎÄ¼þ¼Ð)...
+echo [3/8] æ­£åœ¨æ¸…ç†æ‰€æœ‰å¼€æœºå¯åŠ¨é¡¹ (æ³¨å†Œè¡¨ Run é”®ä¸Žå¯åŠ¨æ–‡ä»¶å¤¹)...
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "EduGuard" /f >nul 2>&1
 reg delete "HKLM\Software\Microsoft\Windows\CurrentVersion\Run" /v "EduGuard" /f >nul 2>&1
 
-for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-[0-9\-]*$"') do (
+for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-[0-9-]*$"') do (
     reg delete "%%u\Software\Microsoft\Windows\CurrentVersion\Run" /v "EduGuard" /f >nul 2>&1
 )
 
@@ -68,7 +69,7 @@ for /d %%p in ("C:\Users\*") do (
     )
 )
 
-echo [4/8] ÕýÔÚÍêÈ«Çå¿Õ±¾µØ»º´æÊý¾ÝÓëÈÕÖ¾£¬²¢ÉèÖÃÓÀ¾ÃÐ¶ÔØ±ê¼Ç...
+echo [4/8] æ­£åœ¨å®Œå…¨æ¸…ç©ºæœ¬åœ°ç¼“å­˜æ•°æ®ä¸Žæ—¥å¿—ï¼Œå¹¶è®¾ç½®æ°¸ä¹…å¸è½½æ ‡è®°...
 if exist "%ProgramData%\EduGuard" (
     rd /s /q "%ProgramData%\EduGuard" >nul 2>&1
 )
@@ -78,7 +79,7 @@ if exist "%LOCALAPPDATA%\EduGuard" (
 mkdir "%ProgramData%\EduGuard" >nul 2>&1
 echo uninstalled > "%ProgramData%\EduGuard\.uninstalled"
 
-echo [5/8] ÕýÔÚ¾«È·Çå³ýÏµÍ³¼¶ (HKLM) Óëµ±Ç°ÓÃ»§ (HKCU) Edge ²ßÂÔ...
+echo [5/8] æ­£åœ¨ç²¾ç¡®æ¸…é™¤ç³»ç»Ÿçº§ (HKLM) ä¸Žå½“å‰ç”¨æˆ· (HKCU) Edge ç­–ç•¥...
 reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f >nul 2>&1
 reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\URLAllowlist" /f >nul 2>&1
 reg delete "HKLM\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallBlocklist" /f >nul 2>&1
@@ -107,8 +108,8 @@ reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageLocation" /f >nul
 reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "HomepageIsNewTabPage" /f >nul 2>&1
 reg delete "HKCU\SOFTWARE\Policies\Microsoft\Edge" /v "NewTabPageLocation" /f >nul 2>&1
 
-echo [6/8] ÕýÔÚ¿çÕË»§ÇåÀíËùÓÐÒÑµÇÂ¼Ñ§ÉúÓÃ»§µÄ Edge ²ßÂÔÓë System ÏÞÖÆ (HKEY_USERS)...
-for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-[0-9\-]*$"') do (
+echo [6/8] æ­£åœ¨è·¨è´¦æˆ·æ¸…ç†æ‰€æœ‰å·²ç™»å½•å­¦ç”Ÿç”¨æˆ·çš„ Edge ç­–ç•¥ä¸Ž System é™åˆ¶ (HKEY_USERS)...
+for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-[0-9-]*$"') do (
     reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist" /f >nul 2>&1
     reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\URLAllowlist" /f >nul 2>&1
     reg delete "%%u\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallBlocklist" /f >nul 2>&1
@@ -126,23 +127,23 @@ for /f "tokens=*" %%u in ('reg query HKU ^| findstr /r /c:"HKEY_USERS\\S-1-5-21-
     reg delete "%%u\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableRegistryTools" /f >nul 2>&1
 )
 
-echo [7/8] ÕýÔÚ»Ö¸´ÈÎÎñ¹ÜÀíÆ÷Óë×¢²á±í±à¼­Æ÷È¨ÏÞ...
+echo [7/8] æ­£åœ¨æ¢å¤ä»»åŠ¡ç®¡ç†å™¨ä¸Žæ³¨å†Œè¡¨ç¼–è¾‘å™¨æƒé™...
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableTaskMgr" /f >nul 2>&1
 reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableRegistryTools" /f >nul 2>&1
 reg delete "HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableTaskMgr" /f >nul 2>&1
 reg delete "HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v "DisableRegistryTools" /f >nul 2>&1
 
-echo [8/8] ÕýÔÚË¢ÐÂ DNS »º´æ...
+echo [8/8] æ­£åœ¨åˆ·æ–° DNS ç¼“å­˜...
 ipconfig /flushdns >nul 2>&1
 
 echo.
 echo ===================================================
-echo   [OK] EduGuard Ñ§Éú¶ËÒÑ³¹µ×Ð¶ÔØ£¡
-echo   [OK] ¿ª»ú×ÔÆôÈÎÎñÓëÆô¶¯ÏîÒÑÈ«²¿×¢ÏúÉ¾³ý£¡
-echo   [OK] ±¾»úÍøÂçÓë Edge ä¯ÀÀÆ÷ÒÑ 100%% ÍêÈ«»Ö¸´Ô­Ñù£¡
-echo   [OK] ÖØÆôµçÄÔºó¾ø²»»áÔÙ´Î±»ÏÞÖÆ£¡
+echo   [OK] EduGuard å­¦ç”Ÿç«¯å·²å½»åº•å¸è½½ï¼
+echo   [OK] å¼€æœºè‡ªå¯ä»»åŠ¡ä¸Žå¯åŠ¨é¡¹å·²å…¨éƒ¨æ³¨é”€åˆ é™¤ï¼
+echo   [OK] æœ¬æœºç½‘ç»œä¸Ž Edge æµè§ˆå™¨å·² 100%% å®Œå…¨æ¢å¤åŽŸæ ·ï¼
+echo   [OK] é‡å¯ç”µè„‘åŽç»ä¸ä¼šå†æ¬¡è¢«é™åˆ¶ï¼
 echo ===================================================
 echo.
-echo ÌáÊ¾£ºÄú¿ÉÒÔÖ±½ÓÉ¾³ý°üº¬ EduGuard.Tray.exe µÄÂÌÉ«°üÎÄ¼þ¼Ð¡£
+echo æç¤ºï¼šæ‚¨å¯ä»¥ç›´æŽ¥åˆ é™¤åŒ…å« EduGuard.Tray.exe çš„ç»¿è‰²åŒ…æ–‡ä»¶å¤¹ã€‚
 echo.
 pause

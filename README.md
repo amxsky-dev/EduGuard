@@ -32,14 +32,16 @@ EduGuard/
 ├── publish/                          # 🚫 构建输出 (已加入 .gitignore)
 │   └── standalone/                  # 各项目自包含发布产物
 ├── 学生端分发包_云管托盘版/          # 📦 需分发到学生电脑的免安装绿色包
-│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (独立免安装，内含完整运行库；双击即启动)
-│   ├── config.json                  # 配置文件 (指定教师机 WebSocket 地址)
+│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (🚫 不随仓库分发，自行编译或从 Releases 下载)
+│   ├── config.example.json          # 配置模板 (复制为 config.json 后填入教师机地址)
+│   ├── config.json                  # 实际配置 (🚫 已加入 .gitignore，各人按自己的教师机 IP 生成)
 │   ├── 添加开机自启.bat             # 一键加入 Windows 开机启动
 │   ├── 取消开机自启.bat             # 一键取消开机启动
 │   ├── 彻底卸载学生端.bat           # 🗑️ 一键彻底卸载并完全恢复电脑原样 (清理策略、自启、缓存及限制)
 │   └── 一键恢复当前电脑上网.bat     # 本地应急一键解控脚本
 ├── start_server.bat                 # 教师端一键启动服务脚本 (端口 3000)
 ├── stop_server.bat                  # 教师端一键停止服务脚本 (结束 3000 端口进程)
+├── build_client.bat                 # 开发者一键编译并拷贝学生端 exe (需 .NET 8 SDK)
 ├── 彻底卸载学生端.bat               # 教师机/本机一键彻底卸载脚本
 ├── 一键恢复当前电脑上网.bat         # 教师机本地应急解控脚本
 ├── EduGuard.sln                     # .NET 8 客户端完整源码工程
@@ -48,10 +50,37 @@ EduGuard/
 
 ---
 
+## 📥 从 GitHub 克隆部署（他人部署指南）
+
+仓库只跟踪**源码、脚本和配置模板**；编译产物 `EduGuard.Tray.exe`、个人部署用的 `config.json`、`publish/`、`node_modules/` 都在 `.gitignore` 中，不会随克隆下发。按下面三步即可在任意一台电脑上把整套系统跑起来：
+
+```powershell
+git clone https://github.com/sky666svip-beep/EduGuard.git
+cd EduGuard
+```
+
+**1. 教师端（需要 Node.js ≥ 18）**
+- 双击根目录 [`start_server.bat`](./start_server.bat)，首次运行会自动执行 `npm install`；
+- 浏览器打开 `http://localhost:3000`，默认账号 `admin`，默认密码见 `EduGuard.Server/data/store.json`（仓库内初始值为 `123`）；
+- 登录后可在【教师账号管理】里修改密码，保存后会自动同步给所有在线学生机。
+
+**2. 学生端 exe（二选一）**
+- **方式 A：自行编译**（需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)）：双击根目录 [`build_client.bat`](./build_client.bat)，自动发布单文件 exe 并复制到 `学生端分发包_云管托盘版/`；
+- **方式 B：直接下载**：到仓库的 **Releases** 页面下载作者上传的 `EduGuard.Tray.exe`，放进 `学生端分发包_云管托盘版/`（若 Releases 暂无产物，请用方式 A 或联系作者获取分发包）。
+
+**3. 生成学生端配置并分发**
+- 把 `学生端分发包_云管托盘版/config.example.json` 复制为 `config.json`，将地址改成教师机的局域网 IP（例如 `ws://192.168.31.104:3000/ws/client`）；
+- 也可以先启动 `EduGuard.Tray.exe`，再右键右下角小盾牌 →【⚙️ 配置管理员服务器 IP】直接填写；
+- 之后按下方“部署与使用流程”第二步把整个文件夹复制到学生机即可。
+
+> 说明：`EduGuard.Server/data/store.json` 被 git 跟踪，作为开箱即用的初始数据（默认策略、默认账号）。教师端运行后修改策略或密码会写回该文件，`git status` 出现改动属于正常现象，请勿误提交个人密码。
+
+---
+
 ## 🚀 部署与使用流程（只需 2 步）
 
 ### 第一步：教师端启动控制台
-1. 双击运行根目录下的 [`start_server.bat`](file:///D:/Projects/new/start_server.bat)；
+1. 双击运行根目录下的 [`start_server.bat`](./start_server.bat)；
 2. 浏览器自动或手动打开：**`http://localhost:3000`**；
 3. 顶部导航栏会自动显示当前教师机的局域网 IP（例如：`192.168.31.104:3000`）。
 
@@ -72,16 +101,16 @@ EduGuard/
 ---
 
 ### 第二步：学生机部署分发
-将整个 **[`学生端分发包_云管托盘版`](file:///D:/Projects/new/学生端分发包_云管托盘版)** 文件夹复制到学生机上：
+将整个 **[`学生端分发包_云管托盘版`](./学生端分发包_云管托盘版)** 文件夹复制到学生机上：
 
 1. **设置教师机 IP**：
-   打开 `config.json`，填入教师机局域网 IP：
+   打开 `config.json`（新克隆的仓库请先把 `config.example.json` 复制为 `config.json`），填入教师机局域网 IP：
    ```json
    {
      "serverWsUrl": "ws://192.168.31.104:3000/ws/client"
    }
    ```
-   *(或在学生机启动托盘后，右键小盾牌 -> 点击【⚙️ 配置教师端服务器 IP】直接输入)*。
+   *(或在学生机启动托盘后，右键小盾牌 -> 点击【⚙️ 配置管理员服务器 IP】直接输入)*。
 
 2. **启动与开机自启**：
    - 双击 **`EduGuard.Tray.exe`** 即可启动（弹出 UAC 时点击“是”），启动后查看右下角系统托盘小盾牌图标；
@@ -90,14 +119,14 @@ EduGuard/
 
 3. **彻底卸载与完全恢复电脑原样**：
    - **方式一（脚本一键卸载）**：双击运行分发包内的 **`彻底卸载学生端.bat`**，按提示输入 `Y` 确认，脚本将自动终止进程、删除开机自启、清空策略与缓存、恢复系统权限并刷新网络，100% 恢复原样；
-   - **方式二（托盘界面卸载）**：右键右下角系统托盘小盾牌图标 -> 点击 **【🗑️ 彻底卸载并恢复原样】** -> 输入管理员密码 -> 确认后自动完成全量卸载与系统还原；
+   - **方式二（托盘界面卸载）**：右键右下角系统托盘小盾牌图标 -> 点击 **【🗑️ 卸载客户端】** -> 输入管理员密码 -> 确认后自动完成全量卸载与系统还原；
    - **清理程序文件**：完成上述任一步骤后，直接删除包含 `EduGuard.Tray.exe` 的文件夹即可。
 
 ---
 
 ## 🛠️ 从源码编译客户端（开发者指南）
 
-> 仅在需要修改客户端源码时阅读本节。所有命令均在 **仓库根目录** `d:\Projects\new` 下、以 **PowerShell** 执行；必须使用 **Windows** 系统（客户端依赖 WinForms）。
+> 仅在需要修改客户端源码时阅读本节。所有命令均在 **仓库根目录**（克隆下来的 EduGuard 文件夹）下、以 **PowerShell** 执行；必须使用 **Windows** 系统（客户端依赖 WinForms）。也可以直接双击根目录的 [`build_client.bat`](./build_client.bat) 一键完成下面的发布与拷贝。
 
 ### 1. 调试编译（日常开发）
 
