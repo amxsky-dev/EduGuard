@@ -67,7 +67,7 @@ cd EduGuard
 
 **2. 学生端 exe（二选一）**
 - **方式 A：自行编译**（需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)）：双击根目录 [`build_client.bat`](./build_client.bat)，自动发布单文件 exe 并复制到 `学生端分发包_云管托盘版/`；
-- **方式 B：直接下载**：到仓库 **Releases** 页面下载 `EduGuard-学生端分发包.zip`（解压即用）或单独的 `EduGuard.Tray.exe`。仓库自带 GitHub Actions 工作流（[`.github/workflows/build.yml`](./.github/workflows/build.yml)）：在 Actions 页面手动运行 **Build Student Client** 可下载构建产物；推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）会自动编译并创建 Release 附件。
+- **方式 B：直接下载**：到仓库 **Releases** 页面下载 `EduGuard-student-package.zip`（完整分发包：exe + 4 个脚本 + 配置模板，解压即用）或单独的 `EduGuard.Tray.exe`。仓库自带 GitHub Actions 工作流（[`.github/workflows/build.yml`](./.github/workflows/build.yml)）：在 Actions 页面手动运行 **Build Student Client** 可下载构建产物；推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）会自动编译并创建 Release 附件。
 
 **3. 生成学生端配置并分发**
 - 把 `学生端分发包_云管托盘版/config.example.json` 复制为 `config.json`，将地址改成教师机的局域网 IP（例如 `ws://192.168.31.104:3000/ws/client`）；
