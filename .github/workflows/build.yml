@@ -1,0 +1,51 @@
+name: Build Student Client
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build solution (Debug check)
+        run: dotnet build EduGuard.sln -c Debug --nologo
+
+      - name: Publish self-contained single-file tray exe
+        run: dotnet publish EduGuard.Client/EduGuard.Tray/EduGuard.Tray.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/standalone/EduGuardTray
+
+      - name: Assemble student distribution package
+        shell: pwsh
+        run: |
+          Copy-Item "publish/standalone/EduGuardTray/EduGuard.Tray.exe" "学生端分发包_云管托盘版/EduGuard.Tray.exe" -Force
+          Compress-Archive -Path "学生端分发包_云管托盘版/*" -DestinationPath "EduGuard-学生端分发包.zip" -Force
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: EduGuard-student-package
+          path: |
+            publish/standalone/EduGuardTray/EduGuard.Tray.exe
+            EduGuard-学生端分发包.zip
+
+      - name: Publish GitHub Release (tag push only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            publish/standalone/EduGuardTray/EduGuard.Tray.exe
+            EduGuard-学生端分发包.zip

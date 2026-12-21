@@ -69,6 +69,41 @@ function broadcast(message) {
   return count;
 }
 
+// 带送达确认的广播：给消息附加 messageId，等待学生端回执（ack）或超时后返回真实送达数。
+// 原 deliveredCount 只是 ws.send 入队成功数，半开连接/卡死的客户端也会被算作"已送达"。
+const pendingAcks = new Map(); // messageId -> { expected: Set<ws>, acked: Set<ws>, finish: () => void }
+const ACK_TIMEOUT_MS = 1500;
+
+function broadcastWithAck(message, timeoutMs = ACK_TIMEOUT_MS) {
+  const msg = { ...message, messageId: crypto.randomBytes(8).toString('hex') };
+  const json = JSON.stringify(msg);
+  const expected = new Set();
+  wss.clients.forEach((ws) => {
+    if (ws.readyState === 1) {
+      try {
+        ws.send(json);
+        expected.add(ws);
+      } catch (e) {
+        console.error('发送客户端失败:', e.message);
+      }
+    }
+  });
+  const sentCount = expected.size;
+  if (sentCount === 0) return Promise.resolve({ sentCount: 0, ackedCount: 0 });
+
+  return new Promise((resolve) => {
+    const entry = { expected, acked: new Set(), finish: null };
+    let timer = null;
+    entry.finish = () => {
+      clearTimeout(timer);
+      pendingAcks.delete(msg.messageId);
+      resolve({ sentCount, ackedCount: entry.acked.size });
+    };
+    timer = setTimeout(entry.finish, timeoutMs);
+    pendingAcks.set(msg.messageId, entry);
+  });
+}
+
 // 心跳探活检测 (30秒间隔，防止半开连接堆积)
 const heartbeatInterval = setInterval(() => {
   wss.clients.forEach((ws) => {
@@ -136,6 +171,14 @@ wss.on('connection', (ws, req) => {
       } else if (msg.type === 'heartbeat') {
         const payload = (msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload)) ? msg.payload : {};
         store.upsertDevice(payload, ws);
+      } else if (msg.type === 'ack') {
+        // 学生端收到指令后的送达回执
+        const ackId = msg.payload && msg.payload.ackMessageId;
+        const pending = typeof ackId === 'string' ? pendingAcks.get(ackId) : null;
+        if (pending && pending.expected.has(ws)) {
+          pending.acked.add(ws);
+          if (pending.acked.size >= pending.expected.size) pending.finish();
+        }
       } else {
         console.log(`[WebSocket] 收到未知类型消息: ${msg.type}`);
       }
@@ -320,7 +363,7 @@ app.get('/api/devices', (req, res) => {
 });
 
 // 一键下发策略至全机房
-app.post('/api/push/:id', requireAuth, (req, res) => {
+app.post('/api/push/:id', requireAuth, async (req, res) => {
   const policy = store.getPolicyById(req.params.id);
   if (!policy) {
     return res.status(404).json({ error: '找不到指定策略' });
@@ -341,17 +384,17 @@ app.post('/api/push/:id', requireAuth, (req, res) => {
     return res.status(500).json({ error: '管控状态写入磁盘失败，操作已取消：' + store.lastSaveError });
   }
 
-  const count = broadcast({
+  const { sentCount, ackedCount } = await broadcastWithAck({
     type: 'policy_push',
     payload: policy
   });
 
-  store.addLog('一键下发', `教师下发了策略【${policy.name}】，已向 ${count} 台在线学生机发送推送`);
-  res.json({ success: true, deliveredCount: count, policy });
+  store.addLog('一键下发', `教师下发了策略【${policy.name}】，已确认送达 ${ackedCount} 台在线学生机（共发送 ${sentCount} 台）`);
+  res.json({ success: true, deliveredCount: ackedCount, sentCount, policy });
 });
 
 // 一键解除全网限制
-app.post('/api/clear', requireAuth, (req, res) => {
+app.post('/api/clear', requireAuth, async (req, res) => {
   const prevActivePolicyId = store.activePolicyId;
   const prevIsGlobalEnforced = store.isGlobalEnforced;
 
@@ -364,46 +407,46 @@ app.post('/api/clear', requireAuth, (req, res) => {
     return res.status(500).json({ error: '解控状态写入磁盘失败，操作已取消：' + store.lastSaveError });
   }
 
-  const count = broadcast({
+  const { sentCount, ackedCount } = await broadcastWithAck({
     type: 'policy_clear'
   });
 
-  store.addLog('一键解控', `教师已解除全机房限制，已向 ${count} 台在线学生机发送解控指令`);
-  res.json({ success: true, deliveredCount: count });
+  store.addLog('一键解控', `教师已解除全机房限制，已确认送达 ${ackedCount} 台在线学生机（共发送 ${sentCount} 台）`);
+  res.json({ success: true, deliveredCount: ackedCount, sentCount });
 });
 
 // 远程机房维护与广播 API
-app.post('/api/remote/shutdown', requireAuth, (req, res) => {
-  const count = broadcast({
+app.post('/api/remote/shutdown', requireAuth, async (req, res) => {
+  const { sentCount, ackedCount } = await broadcastWithAck({
     type: 'remote_command',
     command: 'shutdown'
   });
-  store.addLog('远程维护', `教师执行了【全机房统一关机】，已向 ${count} 台在线电脑下发指令`);
-  res.json({ success: true, deliveredCount: count });
+  store.addLog('远程维护', `教师执行了【全机房统一关机】，已确认送达 ${ackedCount} 台在线电脑（共发送 ${sentCount} 台）`);
+  res.json({ success: true, deliveredCount: ackedCount, sentCount });
 });
 
-app.post('/api/remote/reboot', requireAuth, (req, res) => {
-  const count = broadcast({
+app.post('/api/remote/reboot', requireAuth, async (req, res) => {
+  const { sentCount, ackedCount } = await broadcastWithAck({
     type: 'remote_command',
     command: 'reboot'
   });
-  store.addLog('远程维护', `教师执行了【全机房统一重启】，已向 ${count} 台在线电脑下发指令`);
-  res.json({ success: true, deliveredCount: count });
+  store.addLog('远程维护', `教师执行了【全机房统一重启】，已确认送达 ${ackedCount} 台在线电脑（共发送 ${sentCount} 台）`);
+  res.json({ success: true, deliveredCount: ackedCount, sentCount });
 });
 
-app.post('/api/remote/notify', requireAuth, (req, res) => {
+app.post('/api/remote/notify', requireAuth, async (req, res) => {
   const { message } = req.body;
   if (!message || typeof message !== 'string') {
     return res.status(400).json({ error: '通知内容不能为空' });
   }
 
-  const count = broadcast({
+  const { sentCount, ackedCount } = await broadcastWithAck({
     type: 'broadcast_notice',
     message: message.trim()
   });
 
-  store.addLog('课堂广播', `教师发布了广播通知: "${message.trim()}" (已推送至 ${count} 台电脑)`);
-  res.json({ success: true, deliveredCount: count });
+  store.addLog('课堂广播', `教师发布了广播通知: "${message.trim()}"（已确认送达 ${ackedCount} 台，共发送 ${sentCount} 台）`);
+  res.json({ success: true, deliveredCount: ackedCount, sentCount });
 });
 
 // 管理员密码设置与同步 API

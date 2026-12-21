@@ -67,24 +67,10 @@ namespace EduGuard.Tray
             }
         }
 
-        // 与 TrayApplicationContext.Log 写同一份 agent.log：崩溃日志同样需要串行化，
-        // 否则并发 AppendAllText 抛 IOException 被外层 catch 吞掉，关键的崩溃现场会丢失
-        private static readonly object CrashLogLock = new object();
-
+        // 与 TrayApplicationContext.Log 共用同一入口（同一把日志锁 + 轮转），避免两套写入并发丢日志
         private static void LogException(string source, Exception ex)
         {
-            try
-            {
-                lock (CrashLogLock)
-                {
-                    var logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EduGuard");
-                    Directory.CreateDirectory(logDir);
-                    var logFile = Path.Combine(logDir, "agent.log");
-                    var line = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [CRASH/{source}] {ex}\n";
-                    File.AppendAllText(logFile, line);
-                }
-            }
-            catch { }
+            try { TrayApplicationContext.Log($"[CRASH/{source}] {ex}"); } catch { }
         }
     }
 }

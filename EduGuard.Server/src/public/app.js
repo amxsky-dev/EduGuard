@@ -302,7 +302,13 @@ function renderDevices(devices) {
   });
 }
 
+let lastLogsSignature = '';
 function renderLogs(logs) {
+  // 日志未变化时不重建 DOM，避免每 3 秒轮询把滚动位置重置回顶部
+  const signature = (logs || []).map(l => l.id).join('|');
+  if (signature === lastLogsSignature) return;
+  lastLogsSignature = signature;
+  const prevScrollTop = logListElem.scrollTop;
   logListElem.innerHTML = '';
   if (logs.length === 0) {
     logListElem.innerHTML = '<div style="color: #94a3b8; font-size: 12px;">暂无管控广播记录</div>';
@@ -318,6 +324,16 @@ function renderLogs(logs) {
     `;
     logListElem.appendChild(item);
   });
+  logListElem.scrollTop = prevScrollTop;
+}
+
+// 统一描述送达结果：deliveredCount 是收到学生端回执（ack）的台数，sentCount 是实际发出消息的台数
+function formatDelivery(data) {
+  const acked = data.deliveredCount || 0;
+  const sent = typeof data.sentCount === 'number' ? data.sentCount : acked;
+  if (sent === 0) return '当前没有在线学生机';
+  if (acked >= sent) return `${acked} 台在线学生机已确认收到`;
+  return `已发送至 ${sent} 台，其中 ${acked} 台已确认收到（其余可能正忙或连接异常）`;
 }
 
 // 4. 操作函数：下发与解除
@@ -326,7 +342,7 @@ window.pushPolicy = async function(id) {
     const res = await requestJson(`/api/push/${id}`, 'POST');
     const data = await res.json();
     if (res.ok && data.success) {
-      showToast(`已成功将策略【${data.policy.name}】推送至 ${data.deliveredCount} 台学生机！`);
+      showToast(`策略【${data.policy.name}】已下发：${formatDelivery(data)}`);
       await fetchStatus();
       await fetchPolicies();
     } else {
@@ -360,7 +376,7 @@ document.getElementById('btn-global-clear').addEventListener('click', async () =
     const res = await requestJson('/api/clear', 'POST');
     const data = await res.json();
     if (res.ok && data.success) {
-      showToast(`已向 ${data.deliveredCount} 台学生机下发解除限制指令！`);
+      showToast(`解除限制指令已下发：${formatDelivery(data)}`);
       await fetchStatus();
       await fetchPolicies();
     } else {
@@ -487,7 +503,7 @@ document.getElementById('btn-send-broadcast').addEventListener('click', async ()
     const res = await requestJson('/api/remote/notify', 'POST', { message: msg });
     const data = await res.json();
     if (res.ok) {
-      showToast(`已向 ${data.deliveredCount} 台在线电脑发送广播！`);
+      showToast(`广播已发送：${formatDelivery(data)}`);
       input.value = '';
     } else {
       showToast(data.error || '发送失败', true);
@@ -504,7 +520,7 @@ document.getElementById('btn-remote-reboot').addEventListener('click', async () 
     const res = await requestJson('/api/remote/reboot', 'POST');
     const data = await res.json();
     if (res.ok) {
-      showToast(`已向 ${data.deliveredCount} 台电脑下发重启指令！`);
+      showToast(`重启指令已下发：${formatDelivery(data)}`);
     } else {
       showToast(data.error || '下发重启指令失败', true);
     }
@@ -520,7 +536,7 @@ document.getElementById('btn-remote-shutdown').addEventListener('click', async (
     const res = await requestJson('/api/remote/shutdown', 'POST');
     const data = await res.json();
     if (res.ok) {
-      showToast(`已向 ${data.deliveredCount} 台电脑下发关机指令！`);
+      showToast(`关机指令已下发：${formatDelivery(data)}`);
     } else {
       showToast(data.error || '下发关机指令失败', true);
     }

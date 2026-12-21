@@ -16,14 +16,16 @@ namespace EduGuard.Service
     {
         private readonly ILogger<Worker> _logger;
         private readonly IConfiguration _configuration;
+        private readonly IHostApplicationLifetime _lifetime;
         private CloudSyncClient? _cloudClient;
         private ProcessWatchdog? _watchdog;
         private PolicyRule? _currentPolicy;
 
-        public Worker(ILogger<Worker> logger, IConfiguration configuration)
+        public Worker(ILogger<Worker> logger, IConfiguration configuration, IHostApplicationLifetime lifetime)
         {
             _logger = logger;
             _configuration = configuration;
+            _lifetime = lifetime;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -167,9 +169,10 @@ namespace EduGuard.Service
             }
             catch (Exception ex)
             {
-                // 初始化失败必须退出服务（宿主停止会触发 StopAsync -> 清理注册表策略，即 fail-open）。
-                // 绝不能带着未知状态进入自愈循环：那会一边持续维持锁定、一边永远收不到云端解控指令。
+                // 初始化失败必须让宿主真正停止：StopApplication 会触发 StopAsync -> 清理注册表策略（fail-open）。
+                // 注意：仅从 ExecuteAsync 正常 return 并不会停止宿主，服务进程会带病存活且再也收不到云端解控指令。
                 _logger.LogCritical(ex, "服务初始化发生异常，为避免出现无法解除的锁定，服务将停止并还原上网策略");
+                _lifetime.StopApplication();
                 return;
             }
 
@@ -184,6 +187,7 @@ namespace EduGuard.Service
                         _logger.LogWarning("运行中检测到卸载标记 (.uninstalled)，服务停止管控并退出");
                         EdgePolicyManager.ClearPolicy(out _);
                         _watchdog?.Stop();
+                        _lifetime.StopApplication();
                         return;
                     }
 

@@ -363,16 +363,8 @@ class DataStore {
           }
         }
       }
-      // 全部在线时没有离线设备可淘汰，退化为淘汰最久未心跳者，避免 Map 无界增长
-      if (!oldestKey) {
-        for (const [k, v] of this.devices.entries()) {
-          const t = new Date(v.lastSeen || 0).getTime();
-          if (t < oldestTime) {
-            oldestTime = t;
-            oldestKey = k;
-          }
-        }
-      }
+      // 只淘汰最久远的离线设备；全部在线时宁可暂不淘汰，也不能删除在线设备记录
+      // （删掉在线设备记录后该机 socket 仍在，却永久脱离管控与在线统计）
       if (oldestKey) this.devices.delete(oldestKey);
     }
 

@@ -45,6 +45,7 @@ EduGuard/
 ├── 彻底卸载学生端.bat               # 教师机/本机一键彻底卸载脚本
 ├── 一键恢复当前电脑上网.bat         # 教师机本地应急解控脚本
 ├── EduGuard.sln                     # .NET 8 客户端完整源码工程
+├── .github/workflows/build.yml      # GitHub Actions：自动编译 exe、打包分发包、推送 v* 标签时自动发 Release
 └── README.md
 ```
 
@@ -66,11 +67,12 @@ cd EduGuard
 
 **2. 学生端 exe（二选一）**
 - **方式 A：自行编译**（需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)）：双击根目录 [`build_client.bat`](./build_client.bat)，自动发布单文件 exe 并复制到 `学生端分发包_云管托盘版/`；
-- **方式 B：直接下载**：到仓库的 **Releases** 页面下载作者上传的 `EduGuard.Tray.exe`，放进 `学生端分发包_云管托盘版/`（若 Releases 暂无产物，请用方式 A 或联系作者获取分发包）。
+- **方式 B：直接下载**：到仓库 **Releases** 页面下载 `EduGuard-学生端分发包.zip`（解压即用）或单独的 `EduGuard.Tray.exe`。仓库自带 GitHub Actions 工作流（[`.github/workflows/build.yml`](./.github/workflows/build.yml)）：在 Actions 页面手动运行 **Build Student Client** 可下载构建产物；推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）会自动编译并创建 Release 附件。
 
 **3. 生成学生端配置并分发**
 - 把 `学生端分发包_云管托盘版/config.example.json` 复制为 `config.json`，将地址改成教师机的局域网 IP（例如 `ws://192.168.31.104:3000/ws/client`）；
 - 也可以先启动 `EduGuard.Tray.exe`，再右键右下角小盾牌 →【⚙️ 配置管理员服务器 IP】直接填写；
+- 如果目录里没有 `config.json`，托盘启动时还会尝试通过局域网 UDP 广播（端口 3001）自动发现教师端并自动写入 `config.json`，同一局域网内无需手工填 IP；
 - 之后按下方“部署与使用流程”第二步把整个文件夹复制到学生机即可。
 
 > 说明：`EduGuard.Server/data/store.json` 被 git 跟踪，作为开箱即用的初始数据（默认策略、默认账号）。教师端运行后修改策略或密码会写回该文件，`git status` 出现改动属于正常现象，请勿误提交个人密码。
@@ -172,8 +174,8 @@ Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发�
 ## 🎮 教师端核心功能
 
 - **实时状态监控**：学生机启动后，控制台自动显示学生机上线（🟢 绿点）。
-- **一键全机房推流**：点击任意课程策略的 **【🚀 立即推送到全机房】**，全机房学生端 1 秒内同步生效并锁定 Edge。
-- **一键全机房解控**：点击顶部红色的 **【🔓 一键解除全机房限制】**，全机房电脑 1 秒内恢复自由上网。
+- **一键全机房推流**：点击任意课程策略的 **【🚀 立即推送到全机房】**，全机房学生端 1 秒内同步生效并锁定 Edge，提示中显示收到学生端回执确认的真实送达台数。
+- **一键全机房解控**：点击顶部红色的 **【🔓 一键解除全机房限制】**，全机房电脑 1 秒内恢复自由上网，同样带送达确认。
 - **自定义白名单**：点击 **【➕ 新建白名单策略】** 可随意增删放行域名及安全加固项。
 
 ---

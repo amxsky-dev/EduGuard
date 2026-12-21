@@ -19,6 +19,8 @@ namespace EduGuard.Core.Network
         private Task? _receiveLoopTask;
         private Task? _heartbeatLoopTask;
         private readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
+        // ClientWebSocket 不允许并发 SendAsync（心跳、注册与送达回执可能同时发送），用信号量串行化
+        private readonly SemaphoreSlim _sendLock = new(1, 1);
 
         // 重连退避：教师端长时间不可达时避免固定 2.5 秒空转重试，指数退避到上限后保持
         private int _reconnectDelayMs = 2500;
@@ -126,11 +128,31 @@ namespace EduGuard.Core.Network
                     // 发送注册信息
                     await SendRegisterAsync(ct);
 
-                    // 启动心跳循环
-                    _heartbeatLoopTask = Task.Run(() => HeartbeatLoop(ct), ct);
+                    // 每条连接使用独立的心跳取消源：连接断开后立即停掉本次连接的心跳循环。
+                    // 不能复用客户端级 ct —— 否则旧心跳循环在重连后因 IsConnected 重新为真而继续存活，
+                    // 每重连一次就多一条并行心跳，还会并发 SendAsync 报错。
+                    var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    _heartbeatLoopTask = Task.Run(() => HeartbeatLoop(connCts.Token), connCts.Token);
 
-                    // 接收云端推送
-                    await ReceiveLoop(ct);
+                    try
+                    {
+                        // 接收云端推送
+                        await ReceiveLoop(ct);
+                    }
+                    finally
+                    {
+                        try { connCts.Cancel(); } catch { }
+                        var hb = _heartbeatLoopTask;
+                        if (hb != null)
+                        {
+                            // 等心跳任务退出后再释放 CTS，避免 Task.Delay 仍在注册回调时 CTS 已被 Dispose
+                            _ = hb.ContinueWith(_ => { try { connCts.Dispose(); } catch { } }, TaskScheduler.Default);
+                        }
+                        else
+                        {
+                            try { connCts.Dispose(); } catch { }
+                        }
+                    }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -301,11 +323,34 @@ namespace EduGuard.Core.Network
                         AdminPasswordUpdated?.Invoke(newPwd);
                     }
                 }
+
+                // 送达回执：告知教师端本机已收到该条指令，用于统计真实送达台数
+                if (root.TryGetProperty("messageId", out var midElem) && midElem.ValueKind == JsonValueKind.String)
+                {
+                    var mid = midElem.GetString();
+                    if (!string.IsNullOrEmpty(mid))
+                    {
+                        _ = SendAckAsync(mid);
+                    }
+                }
             }
             catch (Exception ex)
             {
                 LogMessage?.Invoke($"解析消息失败: {ex.Message}");
             }
+        }
+
+        private async Task SendAckAsync(string ackMessageId)
+        {
+            try
+            {
+                await SendMessageAsync(new WsMessage
+                {
+                    Type = "ack",
+                    Payload = new { ackMessageId }
+                });
+            }
+            catch { }
         }
 
         public async Task SendMessageAsync(WsMessage message, CancellationToken ct = default)
@@ -317,7 +362,16 @@ namespace EduGuard.Core.Network
             {
                 var json = JsonSerializer.Serialize(message, _jsonOptions);
                 var bytes = Encoding.UTF8.GetBytes(json);
-                await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+                await _sendLock.WaitAsync(ct);
+                try
+                {
+                    if (ws.State != WebSocketState.Open) return;
+                    await ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+                }
+                finally
+                {
+                    _sendLock.Release();
+                }
             }
             catch (Exception ex)
             {

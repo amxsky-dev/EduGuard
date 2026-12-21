@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using EduGuard.Core.Models;
 using EduGuard.Core.Network;
@@ -30,6 +31,7 @@ namespace EduGuard.Tray
         private PolicyRule? _activePolicy;
         private string _serverWsUrl = "ws://192.168.31.104:3000/ws/client";
         private string _adminPassword = "admin";
+        private bool _configFileExists;
 
         private static readonly string ConfigPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "config.json");
         private static readonly string LogDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EduGuard");
@@ -130,6 +132,27 @@ namespace EduGuard.Tray
 
             // 3. 启动云端实时同步长连接
             StartCloudSync();
+
+            // 3.1 首次部署（目录里还没有 config.json）时，尝试通过局域网 UDP 广播自动发现教师端，
+            //     发现成功后自动写入 config.json 并重连，学生机无需手工填 IP。
+            if (!_configFileExists)
+            {
+                Log("未找到 config.json，尝试通过局域网广播自动发现教师端...");
+                _ = Task.Run(async () =>
+                {
+                    var discovered = await ServerDiscoveryClient.DiscoverTeacherServerAsync(3000);
+                    if (string.IsNullOrEmpty(discovered)) return;
+                    Log($"[自动发现] 发现教师端: {discovered}");
+                    SafeInvoke(() =>
+                    {
+                        if (_serverWsUrl == discovered) return;
+                        _serverWsUrl = discovered;
+                        SaveConfig();
+                        StartCloudSync();
+                        RefreshUI();
+                    });
+                });
+            }
 
             // 4. 防改系统时间逃逸监听
             try
@@ -358,16 +381,17 @@ namespace EduGuard.Tray
                 }
 
                 bool isEnforced = EdgePolicyManager.IsPolicyEnforced();
+                // 只展示注册表里真实生效的白名单：写入失败时不再用策略对象“补数”虚报放行数量
                 var allowlist = EdgePolicyManager.GetCurrentAllowlist();
-                if (allowlist.Count == 0 && _activePolicy?.UrlAllowlist != null)
-                {
-                    allowlist = _activePolicy.UrlAllowlist;
-                }
 
                 if (isEnforced)
                 {
-                    _policyStatusMenuItem.Text = $"🛡️ 课堂管控中 ({allowlist.Count} 个放行网址)";
-                    _notifyIcon.Text = $"EduGuard 课堂管控中 (已放行 {allowlist.Count} 网址)";
+                    _policyStatusMenuItem.Text = allowlist.Count > 0
+                        ? $"🛡️ 课堂管控中 ({allowlist.Count} 个放行网址)"
+                        : "🛡️ 课堂管控中 (白名单为空，全网阻断)";
+                    _notifyIcon.Text = allowlist.Count > 0
+                        ? $"EduGuard 课堂管控中 (已放行 {allowlist.Count} 网址)"
+                        : "EduGuard 课堂管控中 (白名单为空)";
                 }
                 else
                 {
@@ -442,17 +466,14 @@ namespace EduGuard.Tray
         private void OnViewUrlsClicked(object? sender, EventArgs e)
         {
             var allowlist = EdgePolicyManager.GetCurrentAllowlist();
-            if (allowlist.Count == 0 && _activePolicy?.UrlAllowlist != null)
-            {
-                allowlist = _activePolicy.UrlAllowlist;
-            }
+            bool isEnforced = EdgePolicyManager.IsPolicyEnforced();
 
             var sb = new StringBuilder();
             sb.AppendLine("【当前放行的教学白名单网址】");
             sb.AppendLine("------------------------------------");
             if (allowlist.Count == 0)
             {
-                sb.AppendLine("（暂无放行网址，全网阻断中）");
+                sb.AppendLine(isEnforced ? "（注册表白名单为空，当前全网阻断）" : "（当前未开启管控，可自由上网）");
             }
             else
             {
@@ -465,7 +486,7 @@ namespace EduGuard.Tray
             }
             sb.AppendLine("------------------------------------");
             sb.AppendLine($"当前策略名称: {_activePolicy?.Name ?? "默认专线"}");
-            sb.AppendLine($"管控状态: {(EdgePolicyManager.IsPolicyEnforced() ? "🟢 严格生效中" : "⚪ 未启用")}");
+            sb.AppendLine($"管控状态: {(isEnforced ? "🟢 严格生效中" : "⚪ 未启用")}");
 
             MessageBox.Show(sb.ToString(), "EduGuard 学习网址清单", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -768,7 +789,8 @@ namespace EduGuard.Tray
         {
             try
             {
-                if (File.Exists(ConfigPath))
+                _configFileExists = File.Exists(ConfigPath);
+                if (_configFileExists)
                 {
                     var json = File.ReadAllText(ConfigPath);
                     using var doc = JsonDocument.Parse(json);
@@ -800,7 +822,8 @@ namespace EduGuard.Tray
         private const long MaxLogFileBytes = 2L * 1024 * 1024;   // 单文件上限 2MB
         private static readonly object LogLock = new object();
 
-        private static void Log(string message)
+        /// <summary>统一日志入口：托盘、云线程与崩溃处理共用同一把锁与轮转规则</summary>
+        internal static void Log(string message)
         {
             try
             {
