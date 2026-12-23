@@ -1,0 +1,52 @@
+name: 🐛 Bug 反馈
+description: 报告教师端控制台、学生端托盘或分发脚本中的异常
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈！请尽量填写完整信息，便于复现与定位问题。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - 教师端控制台 (EduGuard.Server)
+        - 学生端托盘 (EduGuard.Client / EduGuard.Tray)
+        - 策略下发与 WebSocket 通信
+        - 分发 / 自启 / 卸载脚本
+        - 构建工作流 (.github/workflows/build.yml)
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简述实际结果与期望结果
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 教师机/学生机 Windows 版本、Node.js 与 .NET 版本、是否使用自包含 exe
+      placeholder: "Windows 11 / Node.js 20 / .NET 8 自包含单文件 exe"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图
+      description: 可粘贴控制台/服务报错或截图，请隐去局域网 IP、管理员密码等敏感信息
+      render: shell

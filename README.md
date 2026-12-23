@@ -1,5 +1,15 @@
 # EduGuard 机房学生上网管控系统
 
+[![Build Student Client](https://github.com/sky666svip-beep/EduGuard/actions/workflows/build.yml/badge.svg)](https://github.com/sky666svip-beep/EduGuard/actions/workflows/build.yml)
+![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A518-339933?logo=node.js&logoColor=white)
+![.NET](https://img.shields.io/badge/.NET-8-512BD4?logo=dotnet&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+
+<p align="center">
+  <img src="docs/eduguard-architecture.jpg" alt="EduGuard 教师端与学生端管控架构示意图" width="100%" />
+</p>
+
 > 专为 **Windows 10 / Windows 11** 机房环境打造。由 **教师端云管理控制台** 与 **学生端云管托盘客户端** 组成，实现秒级批量策略下发、Edge 白名单锁定与娱乐防沉迷。
 
 ---
@@ -190,4 +200,14 @@ Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发�
   ```
 - **学生机托盘显示离线**：检查学生机 `config.json` 的 IP 是否为教师机当前局域网 IP；确认教师机防火墙已放行 3000 端口。
 - **杀毒软件报毒 / 拦截**：单文件自包含 exe 体积较大，可能被误报，请在教师机/学生机杀毒软件中添加信任目录。
+
+---
+
+## 🤝 参与贡献
+
+欢迎通过 [Bug 反馈](./.github/ISSUE_TEMPLATE/bug_report.yml)、[功能建议](./.github/ISSUE_TEMPLATE/feature_request.yml) 或 Pull Request 参与项目；提交 PR 前请按 [PR 模板](./.github/PULL_REQUEST_TEMPLATE.md) 完成自检，CI 会自动编译学生端并打包分发包。
+
+## 📄 许可证
+
+[MIT License](./LICENSE)
 
