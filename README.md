@@ -14,7 +14,7 @@
 
 ---
 
-## 🧰 环境要求
+## 环境要求
 
 | 角色 | 用途 | 需要安装 |
 |------|------|----------|
@@ -24,7 +24,7 @@
 
 ---
 
-## 📂 项目结构说明
+## 项目结构说明
 
 ```
 EduGuard/
@@ -39,15 +39,15 @@ EduGuard/
 │   ├── EduGuard.Service/            # 后台守护服务 (Windows Service, 可选部署)
 │   ├── EduGuard.Tray/               # 学生端托盘主程序 (WinForms, 分发包主体)
 │   └── EduGuard.Tester/             # 命令行调试测试工具
-├── publish/                          # 🚫 构建输出 (已加入 .gitignore)
+├── publish/                          # 构建输出 (已加入 .gitignore)
 │   └── standalone/                  # 各项目自包含发布产物
-├── 学生端分发包_云管托盘版/          # 📦 需分发到学生电脑的免安装绿色包
-│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (🚫 不随仓库分发，自行编译或从 Releases 下载)
+├── 学生端分发包_云管托盘版/          # 需分发到学生电脑的免安装绿色包
+│   ├── EduGuard.Tray.exe            # 学生端托盘守护主程序 (不随仓库分发，自行编译或从 Releases 下载)
 │   ├── config.example.json          # 配置模板 (复制为 config.json 后填入教师机地址)
-│   ├── config.json                  # 实际配置 (🚫 已加入 .gitignore，各人按自己的教师机 IP 生成)
+│   ├── config.json                  # 实际配置 (已加入 .gitignore，各人按自己的教师机 IP 生成)
 │   ├── 添加开机自启.bat             # 一键加入 Windows 开机启动
 │   ├── 取消开机自启.bat             # 一键取消开机启动
-│   ├── 彻底卸载学生端.bat           # 🗑️ 一键彻底卸载并完全恢复电脑原样 (清理策略、自启、缓存及限制)
+│   ├── 彻底卸载学生端.bat           # 一键彻底卸载并完全恢复电脑原样 (清理策略、自启、缓存及限制)
 │   └── 一键恢复当前电脑上网.bat     # 本地应急一键解控脚本
 ├── start_server.bat                 # 教师端一键启动服务脚本 (端口 3000)
 ├── stop_server.bat                  # 教师端一键停止服务脚本 (结束 3000 端口进程)
@@ -61,7 +61,7 @@ EduGuard/
 
 ---
 
-## 📥 从 GitHub 克隆部署（他人部署指南）
+## 从 GitHub 克隆部署（他人部署指南）
 
 仓库只跟踪**源码、脚本和配置模板**；编译产物 `EduGuard.Tray.exe`、个人部署用的 `config.json`、`publish/`、`node_modules/` 都在 `.gitignore` 中，不会随克隆下发。按下面三步即可在任意一台电脑上把整套系统跑起来：
 
@@ -89,21 +89,21 @@ cd EduGuard
 
 ---
 
-## 🚀 部署与使用流程（只需 2 步）
+## 部署与使用流程（只需 2 步）
 
 ### 第一步：教师端启动控制台
 1. 双击运行根目录下的 [`start_server.bat`](./start_server.bat)；
 2. 浏览器自动或手动打开：**`http://localhost:3000`**；
 3. 顶部导航栏会自动显示当前教师机的局域网 IP（例如：`192.168.31.104:3000`）。
 
-> 💡 也可从源码手动启动：
+> 也可从源码手动启动：
 > ```powershell
 > cd EduGuard.Server
 > npm install        # 仅首次需要
 > npm start
 > ```
 
-> 🛑 **停止控制台**：在服务运行的控制台窗口按 **Ctrl + C** 即可（窗口关闭即服务停止）。
+> **停止控制台**：在服务运行的控制台窗口按 **Ctrl + C** 即可（窗口关闭即服务停止）。
 > 若窗口已找不到或怀疑有残留进程，可双击根目录的 **`stop_server.bat`** 一键结束占用 3000 端口的进程，或手动执行：
 > ```powershell
 > Get-NetTCPConnection -LocalPort 3000 -State Listen | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force }
@@ -136,7 +136,7 @@ cd EduGuard
 
 ---
 
-## 🛠️ 从源码编译客户端（开发者指南）
+## 从源码编译客户端（开发者指南）
 
 > 仅在需要修改客户端源码时阅读本节。所有命令均在 **仓库根目录**（克隆下来的 EduGuard 文件夹）下、以 **PowerShell** 执行；必须使用 **Windows** 系统（客户端依赖 WinForms）。也可以直接双击根目录的 [`build_client.bat`](./build_client.bat) 一键完成下面的发布与拷贝。
 
@@ -181,7 +181,7 @@ Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发�
 
 ---
 
-## 🎮 教师端核心功能
+## 教师端核心功能
 
 - **实时状态监控**：学生机启动后，控制台自动显示学生机上线（🟢 绿点）。
 - **一键全机房推流**：点击任意课程策略的 **【🚀 立即推送到全机房】**，全机房学生端 1 秒内同步生效并锁定 Edge，提示中显示收到学生端回执确认的真实送达台数。
@@ -190,7 +190,7 @@ Copy-Item "publish\standalone\EduGuardTray\EduGuard.Tray.exe" "学生端分发�
 
 ---
 
-## ❓ 其他常见问题
+## 其他常见问题
 
 - **端口 3000 被占用 / 之前的控制台没关**：双击根目录的 **`stop_server.bat`** 一键停止，或手动结束进程：
   ```powershell
